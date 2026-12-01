@@ -352,7 +352,7 @@ else {
           };
         });
       function handle(name, fn) {
-        const mutations = new Set(['setLmuPreferences', 'setModuleSettings', 'save', 'restoreBackup', 'installRuntime', 'removeRuntime', 'launchOutput', 'benchmarkStart', 'benchmarkStop', 'launchLmuOffline', 'chooseLmuExecutable', 'chooseLmuProvider', 'triggerLmuCapture', 'previewLmuLaunch', 'layersSetEnabled', 'layersRestore', 'installSimHubBridge', 'chooseSimHubFolder']);
+        const mutations = new Set(['setLmuPreferences', 'setModuleSettings', 'save', 'restoreBackup', 'installRuntime', 'removeRuntime', 'launchOutput', 'applyOutput', 'applyOutput', 'benchmarkStart', 'benchmarkStop', 'launchLmuOffline', 'chooseLmuExecutable', 'chooseLmuProvider', 'triggerLmuCapture', 'previewLmuLaunch', 'layersSetEnabled', 'layersRestore', 'installSimHubBridge', 'chooseSimHubFolder']);
         ipcMain.handle(`opengrid:${name}`, async (event, ...args) => {
           if (
             !win ||
@@ -649,6 +649,12 @@ else {
         const state = await store.load();
         if (state.recoveryError) throw new Error(state.recoveryError);
         return runtime.launch(state.document, profile, displays());
+      });
+      handle('applyOutput', async profile => {
+        requireModule('stream');
+        if (editorStatus.dirty) throw new Error('Save your profile before applying output settings.');
+        const state = await store.load();
+        return runtime.applyOutput(state.document, profile, displays());
       });
       handle("openDataFolder", () => shell.openPath(data));
       const simHubPluginFolder = () => app.isPackaged

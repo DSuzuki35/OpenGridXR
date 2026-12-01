@@ -146,6 +146,20 @@ Config read_config(const std::wstring &path, const std::string &game) {
     c.width = unsigned(number(L"OutputWidth", 1920, 640, 7680));
     c.height = unsigned(number(L"OutputHeight", 1080, 360, 4320));
     c.fps = unsigned(number(L"OutputFps", 60, 30, 120));
+    const auto windowMode = str(L"OutputWindowMode");
+    if (windowMode == L"windowed" || windowMode == L"fullscreen" || windowMode == L"borderless")
+        c.outputWindowMode = windowMode;
+    auto outputMode = [&](const wchar_t* key) {
+        const auto value = str(key);
+        return value == L"transparent" || value == L"close" || value == L"clone" || value == L"hide"
+            ? value : std::wstring(L"wait");
+    };
+    c.outputIdleMode = outputMode(L"OutputIdleMode");
+    c.outputOutsideMode = outputMode(L"OutputOutsideMode");
+    c.outputCockpitOnly = number(L"OutputCockpitOnly", 0, 0, 1) == 1;
+    c.outputSteadyFraming = str(L"OutputFramingMode") == L"steadyxr";
+    c.outputCrop = {number(L"OutputCropLeft", 0, 0, 45), number(L"OutputCropRight", 0, 0, 45),
+                    number(L"OutputCropTop", 0, 0, 45), number(L"OutputCropBottom", 0, 0, 45)};
     c.mirror = number(L"Mirror", 0, 0, 1) == 1;
     // Omission preserves legacy unlimited reflection for existing installations.
     c.mirrorLimit = number(L"MirrorLimit", -1, -std::numeric_limits<double>::max(), 50);

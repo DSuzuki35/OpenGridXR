@@ -152,7 +152,8 @@ struct RuntimeSlot {
     bool ready{}, waited{};
     uint64_t retainUntil{};
     LONG64 presentationEpoch{};
-    bool retainedOcclusion{}, retainedWheel{};
+    uint64_t retainedRevision{};
+    bool retainedOcclusion{}, retainedWheel{}, retainedDashboard{};
     uint32_t acquired{UINT32_MAX};
 };
 struct MaskSlot {
@@ -161,6 +162,7 @@ struct MaskSlot {
     std::array<XrCompositionLayerProjectionView, 2> wheelViews{};
     XrCompositionLayerProjection wheelProjection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     bool wheelUsesProjection{};
+    bool wheelWaiting{};
     ComPtr<ID3D11Texture2D> page;
     ComPtr<ID3D11ShaderResourceView> pageView;
     uint64_t frame{}, generation{}, retryAt{};
@@ -666,7 +668,7 @@ struct OverlayRenderer::Impl {
         s.generations[buffer] = frame.generation;
         return true;
     }
-    bool acquireTarget(RuntimeSlot &s) {
+    bool acquireTarget(RuntimeSlot &s, bool *timedOut = nullptr) {
         if (s.acquired == UINT32_MAX) {
             XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
             if (XR_FAILED(api.acquire(s.swap, &acquire, &s.acquired)))
@@ -677,8 +679,10 @@ struct OverlayRenderer::Impl {
             XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
             wait.timeout = 0;
             auto r = api.wait(s.swap, &wait);
-            if (r == XR_TIMEOUT_EXPIRED)
+            if (r == XR_TIMEOUT_EXPIRED) {
+                if (timedOut) *timedOut = true;
                 return false;
+            }
             if (XR_FAILED(r) || s.acquired >= s.images.size())
                 return false;
             s.waited = true;
@@ -829,6 +833,8 @@ struct OverlayRenderer::Impl {
     }
     bool wheel(unsigned slotIndex,const OverlaySlot& config,const XrFrameEndInfo& info,
                const CockpitDepthFrame* depth, ID3D11ShaderResourceView* sceneProbe,float steeringRadians) {
+        auto& mask=masks[slotIndex];
+        mask.wheelWaiting=false;
         if(config.wheelDevice>og::wheel_names.size()) return false;
         auto& file=wheelFiles[slotIndex];
         if(file.id!=config.wheelModel) {
@@ -919,11 +925,10 @@ struct OverlayRenderer::Impl {
         ovrlay::MeshEyeParameters params[2]{};
         const auto wheelLighting=steered_dashboard({{0,0,0,1},{0,0,0}},
             {config.pivotX,config.pivotY,config.pivotZ},config.steeringTilt,steeringRadians).orientation;
-        auto& mask=masks[slotIndex];
         // Stereo projection layers carry one explicit subimage per eye, avoiding
         // runtimes that ignore eyeVisibility on the two wheel quad layers.
         // Keep the existing path when the session uses a four-view projection.
-        mask.wheelUsesProjection = projection && projection->viewCount == 2;
+        const bool usesProjection = projection && projection->viewCount == 2;
         // Hands and arms cover more of the eye than the wheel alone. Keep a
         // bounded texel budget without shrinking the controls to a few pixels.
         const bool driverReady=file.driverState==2u;
@@ -982,9 +987,13 @@ struct OverlayRenderer::Impl {
         for(unsigned j=0;j<96;j++)std::copy_n(config.wheelRgb.begin()+3*j,3,colors.rgba[j]);
         wheels->setLights(config.wheelLights!=0,colors,GetTickCount64());
         wheels->setUltraLink(device.Get(),config.wheelUltraLink!=0,config.ultraLink,GetTickCount64());
+        // Wait for both eyes before replacing either released image. A zero-time
+        // compositor wait must not expose a half-updated pair or blank the wheel.
+        for(auto* surface : {&mask.surface,&mask.rightWheel})
+            if(!acquireTarget(*surface,&mask.wheelWaiting))return false;
+        mask.wheelUsesProjection = usesProjection;
         for(unsigned eye=0;eye<2;eye++) {
             auto& surface=eye?mask.rightWheel:mask.surface;
-            if(!acquireTarget(surface))return false;
             auto* texture=surface.images[surface.acquired].Get();
             ID3D11Resource* target=texture;
             if(on12)on12->AcquireWrappedResources(&target,1);
@@ -1304,20 +1313,21 @@ void OverlayRenderer::append(const XrFrameEndInfo &info, bool enabled, bool shou
             }
         };
         // A paint, stream copy or status poll can hold the host mutex. A recently
-        // presented web image is private to our swapchain. Only the control epoch
+        // presented image is private to our swapchain. Only the control epoch
         // is read without the mutex, and depth is recomputed for this display time.
         auto lockForSlot = [&](std::optional<bool> preparedMask = {}) {
             if (liveMetadata && p.channel->lock())
                 return true;
-            if (!order.helmetAtLayerLimit && layers.size() < p.maxLayers && canRetain(slot)) {
+            if ((!slot.retainedDashboard || !order.helmetAtLayerLimit) &&
+                layers.size() < p.maxLayers && canRetain(slot)) {
                 if(slot.retainedWheel && (mask.wheelUsesProjection != stereoWheels ||
                    (!mask.wheelUsesProjection && (!spare || layers.size()+1>=p.maxLayers)))) return false;
                 const bool stereo = slot.retainedWheel || (preparedMask ? *preparedMask
                     : depth && spare && layers.size() + 1 < p.maxLayers &&
                           slot.retainedOcclusion && p.maskDashboard(i, *depth, info.displayTime));
                 if (canRetain(slot)) {
-                    submit(true, stereo, slot.retainedWheel);
-                    retainedDashboard = true;
+                    submit(slot.retainedDashboard, stereo, slot.retainedWheel);
+                    retainedDashboard |= slot.retainedDashboard;
                     admitted[i] = true;
                     opacities[i] = slot.opacity;
                 }
@@ -1522,9 +1532,18 @@ void OverlayRenderer::append(const XrFrameEndInfo &info, bool enabled, bool shou
         slot.quad.space = panelSpace;
         slot.quad.pose = pose;
         slot.quad.size = {resolvedWidth, resolvedHeight};
-        const bool masked = isWheel ? p.wheel(i,config,info,applyDepth?depth:nullptr,sceneProbe,
+        const bool rendered = isWheel ? p.wheel(i,config,info,applyDepth?depth:nullptr,sceneProbe,
             config.steeringFollow?float(wheelAngle.value_or(0)):0.f)
                                     : applyDepth && p.maskDashboard(i, *depth, info.displayTime);
+        // OpenXR composes the most recently released image. Reuse its complete
+        // stereo geometry only for a brief wait with unchanged controls; depth
+        // masks cannot be reused at another display time.
+        const bool retainedWheel = isWheel && !rendered && mask.wheelWaiting &&
+            !config.cockpitOcclusion && slot.retainedWheel && canRetain(slot) &&
+            slot.retainedRevision == config.revision && mask.wheelUsesProjection == stereoWheels &&
+            mask.eyes[0].subImage.swapchain == mask.surface.swap &&
+            mask.eyes[1].subImage.swapchain == mask.rightWheel.swap;
+        const bool masked = rendered || retainedWheel;
         if(isWheel && !masked) {
             slot.retainUntil=0;
             if(p.channel->lock()){
@@ -1571,10 +1590,13 @@ void OverlayRenderer::append(const XrFrameEndInfo &info, bool enabled, bool shou
                 state.sourceRevision == config.sourceRevision && state.revision == config.revision &&
                 state.recenter == config.recenter && state.placementToken == config.placementToken) {
                 submit(config.webDashboard, masked, isWheel);
-                slot.retainUntil = config.webDashboard && config.opacity > 0
-                    ? std::min<uint64_t>(GetTickCount64() + 100, d->producerBeat + 3000) : 0;
+                if (!retainedWheel)
+                    slot.retainUntil = config.opacity > 0
+                        ? std::min<uint64_t>(GetTickCount64() + 100, d->producerBeat + 3000) : 0;
                 slot.presentationEpoch = configEpoch;
+                slot.retainedRevision = config.revision;
                 slot.retainedWheel = isWheel;
+                slot.retainedDashboard = config.webDashboard != 0;
                 slot.retainedOcclusion = config.cockpitOcclusion;
                 state.cockpitDepthActive = masked && applyDepth ? 1u : 0u;
                 state.driverState=isWheel?p.wheelFiles[i].driverState:0u;

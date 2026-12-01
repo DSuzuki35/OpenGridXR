@@ -3,10 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <locale>
+#include <optional>
 #include <sstream>
 #include <windows.h>
 namespace og {
 class OutputFramingPreview {
+  public:
+    struct OutputRequest { RECT display{}, clone{}; };
+  private:
+    std::optional<OutputRequest> outputRequest_;
     HANDLE pipe_{};
     std::string line_;
     double values_[6]{};
@@ -14,6 +19,26 @@ class OutputFramingPreview {
     bool active_{}, discarding_{};
     bool command(uint64_t now) {
         if (line_ == "R") { active_ = false; return true; }
+        if (line_.rfind("output ", 0) == 0) {
+            std::istringstream command(line_.substr(7));
+            OutputRequest request;
+            auto rectangle = [&](RECT& bounds) {
+                long x{}, y{}, width{}, height{};
+                if (!(command >> x >> y >> width >> height) || x < -131072 || x > 131072 ||
+                    y < -131072 || y > 131072 || width > 32768 || height > 32768 ||
+                    !((width == 0 && height == 0) || (width >= 64 && height >= 64))) return false;
+                bounds = {x, y, x + width, y + height};
+                return true;
+            };
+            if (!rectangle(request.display)) return false;
+            command >> std::ws;
+            if (!command.eof() && !rectangle(request.clone)) return false;
+            command >> std::ws;
+            if (!command.eof()) return false;
+            outputRequest_ = request;
+            active_ = false;
+            return true;
+        }
         std::istringstream input(line_);
         input.imbue(std::locale::classic());
         char command{};
@@ -30,6 +55,9 @@ class OutputFramingPreview {
         return false;
     }
   public:
+    std::optional<OutputRequest> takeOutputRequest() {
+        auto result = outputRequest_; outputRequest_.reset(); return result;
+    }
     explicit OutputFramingPreview(HANDLE pipe)
         : pipe_(pipe && pipe != INVALID_HANDLE_VALUE && GetFileType(pipe) == FILE_TYPE_PIPE ? pipe : nullptr) {}
     // Exactly one bounded, nonblocking read per output iteration. Only the

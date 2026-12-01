@@ -41,6 +41,8 @@ struct RuntimeImage {
 std::map<XrSwapchain, RuntimeImage> images;
 uint64_t nextSwap = 20;
 bool d12{}, timeout{};
+XrSwapchain timeoutSwap{};
+unsigned releasedImages{};
 bool inputFocused = true;
 og::OverlayChannel *inspectChannel{};
 bool inspectPresentedHit{};
@@ -101,10 +103,11 @@ XrResult XRAPI_CALL acquire(XrSwapchain, const XrSwapchainImageAcquireInfo *, ui
     *out = 0;
     return XR_SUCCESS;
 }
-XrResult XRAPI_CALL waitImage(XrSwapchain, const XrSwapchainImageWaitInfo *) {
-    return timeout ? XR_TIMEOUT_EXPIRED : XR_SUCCESS;
+XrResult XRAPI_CALL waitImage(XrSwapchain swap, const XrSwapchainImageWaitInfo *) {
+    return timeout || swap == timeoutSwap ? XR_TIMEOUT_EXPIRED : XR_SUCCESS;
 }
 XrResult XRAPI_CALL releaseImage(XrSwapchain, const XrSwapchainImageReleaseInfo *) {
+    ++releasedImages;
     return XR_SUCCESS;
 }
 XrResult XRAPI_CALL destroy(XrSwapchain s) {
@@ -465,6 +468,23 @@ int main(int argc, char **argv) {
                 check(spaceCreations == 2,
                       "hot enable initializes spatial graphics and spaces once");
                 check(layers.size() == 4, "runtime layer budget preserves app and OSD");
+                if (f == 2) {
+                    check(channel.lock(), "hold desktop publisher metadata across a VR frame");
+                    std::vector<const XrCompositionLayerBaseHeader *> busy{base[0], base[1]};
+                    std::async(std::launch::async, [&] {
+                        renderer.append(info, true, true, busy, nullptr, {base[1], true});
+                    }).get();
+                    check(busy.size() == 4 && busy[1] == base[1],
+                          "metadata contention preserves previously presented desktop overlays");
+                    channel.data()->invalidatePresentation();
+                    std::vector<const XrCompositionLayerBaseHeader *> invalidated{base[0], base[1]};
+                    std::async(std::launch::async, [&] {
+                        renderer.append(info, true, true, invalidated);
+                    }).get();
+                    channel.unlock();
+                    check(invalidated.size() == 2,
+                          "desktop retention obeys control invalidation while the publisher is busy");
+                }
                 auto *q = reinterpret_cast<const XrCompositionLayerQuad *>(layers[2]);
                 check(q->size.height == .5f && q->eyeVisibility == XR_EYE_VISIBILITY_BOTH,
                       "aspect-derived stereo quad");
@@ -947,6 +967,39 @@ int main(int argc, char **argv) {
             for(unsigned i=0;stack.size()!=3 && i<300;i++){Sleep(10);stack=renderWheel(true);}
             check(stack.size()==3 && stack[2]->type==XR_TYPE_COMPOSITION_LAYER_PROJECTION,
                   "native wheel publishes one stereo projection layer without eyeVisibility quads");
+            // A compositor can own either eye's next image at the zero-time wait.
+            // Keep the last complete stereo pair until both new images are writable.
+            auto* completedWheel=reinterpret_cast<const XrCompositionLayerProjection*>(stack[2]);
+            for(unsigned busyEye : {0u,1u}) {
+                timeoutSwap=completedWheel->views[busyEye].subImage.swapchain;
+                const auto releasesBefore=releasedImages;
+                auto stalled=renderWheel(true);
+                check(stalled.size()==3 && stalled[2]->type==XR_TYPE_COMPOSITION_LAYER_PROJECTION,
+                      "temporary wheel image wait preserves the last complete stereo layer");
+                check(releasedImages==releasesBefore,
+                      "waiting for either wheel eye cannot release a partially updated stereo pair");
+                timeoutSwap={};
+                stack=renderWheel(true);
+                check(stack.size()==3 && releasedImages==releasesBefore+2,
+                      "wheel resumes both eyes after the compositor releases its image");
+            }
+            timeoutSwap=completedWheel->views[0].subImage.swapchain;
+            check(channel.lock(),"change wheel controls during a pending compositor wait");
+            ++wheel.revision;
+            channel.data()->invalidatePresentation();
+            channel.unlock();
+            check(renderWheel(true).size()==2,
+                  "pending wheel images never resurrect an invalidated configuration");
+            timeoutSwap={};
+            stack=renderWheel(true);
+            check(stack.size()==3,"wheel recovers after invalidation and a pending compositor wait");
+            timeoutSwap=completedWheel->views[1].subImage.swapchain;
+            check(renderWheel(true).size()==3,"wheel can briefly reuse the current complete pair");
+            Sleep(125);
+            check(renderWheel(true).size()==2,"wheel image reuse expires during a prolonged compositor wait");
+            timeoutSwap={};
+            stack=renderWheel(true);
+            check(stack.size()==3,"wheel recovers after a prolonged compositor wait");
             check(!renderer.wantsCockpitDepth(), "3D wheel without occlusion never requests cockpit depth");
             auto tight=renderWheel(true,nullptr,0,true);
             check(tight.size()==4 && tight[3]->type==XR_TYPE_COMPOSITION_LAYER_PROJECTION,

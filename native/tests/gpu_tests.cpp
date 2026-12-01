@@ -11,6 +11,73 @@ void require(bool ok, const char *message) {
 }
 int main(int argc,char** argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--output-window") {
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            WNDCLASSW cls{}; cls.hInstance=GetModuleHandleW(nullptr); cls.lpfnWndProc=wndproc;
+            cls.lpszClassName=L"OpenGridXR.OutputWindowFixture";
+            require(RegisterClassW(&cls)!=0,"register isolated window fixture");
+            HWND window=CreateWindowW(cls.lpszClassName,L"Output fixture",WS_OVERLAPPEDWINDOW,
+                40,40,640,360,nullptr,nullptr,cls.hInstance,nullptr);
+            require(window!=nullptr,"create hidden output fixture");
+            const auto clientIs=[&](LONG width,LONG height) {
+                RECT client{}; GetClientRect(window,&client);
+                return client.right==width && client.bottom==height;
+            };
+            apply_window_mode(window,L"windowed",2560,1440);
+            require(clientIs(2560,1440),"configured window client resolution is exact");
+            apply_window_mode(window,L"borderless",1920,1080);
+            require(clientIs(1920,1080) && borderless && !fullscreen,"borderless client and mode");
+            RECT bounds{}; GetWindowRect(window,&bounds);
+            require(og::borderlessHitTest(window,MAKELPARAM(bounds.left+1,bounds.top+1))==HTTOPLEFT,
+                "borderless corners resize");
+            require(og::borderlessHitTest(window,MAKELPARAM(bounds.left+100,bounds.top+100))==HTCAPTION,
+                "borderless image drags window");
+            apply_window_mode(window,L"fullscreen",2560,1440);
+            require(fullscreen,"fullscreen mode enters");
+            set_fullscreen(window,false);
+            require(clientIs(2560,1440),"leaving fullscreen restores configured client size");
+            og::Config prior,saved;
+            prior.streaming=true; prior.crop={1,2,3,4}; prior.renderScale=123; prior.extraLeft=8;
+            saved.width=3840; saved.height=2160; saved.fps=72; saved.outputCrop.right=32.8;
+            saved.outputWindowMode=L"borderless"; saved.outputIdleMode=L"hide"; saved.smoothing=79;
+            og::applyOutputSettings(saved,prior);
+            require(prior.width==3840 && prior.height==2160 && prior.fps==72 && prior.outputCrop.right==32.8 &&
+                prior.smoothing==79 && prior.outputIdleMode==L"hide","explicit apply copies consumer settings");
+            require(prior.streaming && prior.crop.right==2 && prior.renderScale==123 && prior.extraLeft==8,
+                "explicit apply preserves negotiated headset geometry");
+            require(og::cloneGraceActive(true,100,2099) && !og::cloneGraceActive(true,100,2100) &&
+                !og::cloneGraceActive(false,0,500) && og::cloneGraceActive(true,0,9999),"clone grace ends at two seconds");
+            og::Config crop; crop.width=1920; crop.height=1080; crop.outputCrop.right=32.8;
+            vrst::Warp warp; warp.input=warp.output={-1,1,1,-1};
+            og::applyOutputCrop(warp,crop);
+            require(std::abs(warp.output.left+1)<1e-8 && std::abs(warp.output.right-.344)<1e-8,
+                "Dan factory trim uses the right 32.8 percent after reserve");
+            require(std::abs((warp.output.right-warp.output.left)/(warp.output.up-warp.output.down)-16./9)<1e-8,
+                "post trim preserves configured optical aspect");
+            // SteadyXR's crop_from_options reference at a 1.035 optical aspect.
+            // A zero-trim profile still places offsets after its 16:9 fit.
+            crop.outputCrop={}; crop.reserve={16.6,16.6,16.6,16.6};
+            crop.offsetX=-62.6; crop.offsetY=-35; crop.outputSteadyFraming=true;
+            vrst::Settings settings; settings.automatic_fov=true; settings.output_16_9=false;
+            settings.stabilization_crop=0; settings.edge_reserve={true,16.6,16.6,16.6,16.6};
+            warp=vrst::make_warp(1000,1000,settings,{},vrst::Projection{-1.035,1.035,1,-1});
+            og::applyOutputCrop(warp,crop);
+            auto tl=vrst::map_uv(warp,0.,0.),br=vrst::map_uv(warp,1.,1.);
+            require(std::abs(tl[0]-.062084)<1e-8 && std::abs(br[0]-.730084)<1e-8 &&
+                std::abs(tl[1]-.19860709375)<1e-8 && std::abs(br[1]-.58750834375)<1e-8,
+                "personal zero-trim preset matches final-fit SteadyXR source rectangle");
+            crop.outputCrop.right=32.8; crop.reserve={9.7,9.7,9.7,9.7}; crop.offsetX=-11.7;
+            settings.edge_reserve={true,9.7,9.7,9.7,9.7};
+            warp=vrst::make_warp(1000,1000,settings,{},vrst::Projection{-1.035,1.035,1,-1});
+            og::applyOutputCrop(warp,crop);
+            tl=vrst::map_uv(warp,0.,0.);br=vrst::map_uv(warp,1.,1.);
+            require(std::abs(tl[0]-.085651)<1e-8 && std::abs(br[0]-.627283)<1e-8 &&
+                std::abs(tl[1]-.2225173015)<1e-8 && std::abs(br[1]-.5378486815)<1e-8,
+                "factory Dan trimmed preset matches SteadyXR source rectangle");
+            DestroyWindow(window);
+            std::cout<<"Output window, apply isolation, trim and clone grace passed.\n";
+            return 0;
+        }
         if(argc==2 && std::string(argv[1])=="--monitor-clone"){
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             POINT origin{};

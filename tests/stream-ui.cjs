@@ -17,7 +17,7 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
   try{
     app=await electron.launch({executablePath:process.env.OPENGRIDXR_TEST_EXE||require('electron'),args:process.env.OPENGRIDXR_TEST_EXE?[]:[path.resolve('.')],env,timeout:60000});
     const page=await app.firstWindow();page.setDefaultTimeout(20000);
-    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error('Renderer error:',error.message);});
     await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Stream',exact:true}).click();
     assert.equal(await page.getByRole('group',{name:'Profile mode',exact:true}).count(),0);
     assert.equal(await page.locator('.mode-switch').count(),0);
@@ -61,7 +61,20 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     await fullFrame.click();
     const number=name=>page.getByRole('spinbutton',{name:`${name} value`,exact:true});
     assert.equal(await number('Mirror limit').isDisabled(),true);
-    await page.locator('#stream-camera-preset').selectOption({label:'Dan Suzuki (Motion)'});
+    await page.locator('#stream-camera-preset').selectOption('dan-suzuki-motion-on');
+    assert.equal(await page.getByRole('switch',{name:'Advanced smoothing'}).getAttribute('aria-checked'),'true');
+    assert.equal(await number('Roll smoothing').inputValue(),'74.2');
+    assert.equal(await number('Horizontal smoothing').inputValue(),'48.6');
+    assert.equal(await number('Vertical smoothing').inputValue(),'85.5');
+    assert.equal(await page.getByLabel('Frame rate target').inputValue(),'72');
+    await page.getByLabel('Window mode',{exact:true}).selectOption('borderless');
+    assert.equal(await page.getByLabel('Window mode',{exact:true}).inputValue(),'borderless');
+    await page.locator('#stream-camera-preset').selectOption('steadyxr-dan-motion');
+    assert.equal(await page.getByRole('switch',{name:'Advanced smoothing'}).getAttribute('aria-checked'),'false');
+    await page.getByText('Stream crop',{exact:true}).click();
+    assert.equal(await number('Stream crop right').inputValue(),'32.8');
+    await page.locator('#stream-camera-preset').selectOption('dan-suzuki');
+    assert.equal(await number('Stream crop right').inputValue(),'0','Legacy Dan clears factory stream trim');
     assert.equal(await number('Motion smoothing').inputValue(),'82.5');
     assert.equal(await number('Pitch stabilization').inputValue(),'3.3');
     await page.locator('#stream-camera-preset').selectOption('dan-no-motion');
@@ -94,6 +107,8 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     await page.getByAltText('Stream helmet preview').waitFor();
     await page.waitForFunction(()=>!document.querySelector('.stream-helmet-status'));
     assert.equal(await page.getByAltText('Stream helmet preview').evaluate(el=>getComputedStyle(el).opacity),'0.7');
+    await page.getByLabel('Window mode',{exact:true}).selectOption('borderless');
+    await number('Stream crop right').fill('12.5');
     await page.getByRole('button',{name:'Save profile',exact:true}).click();
     await page.getByRole('button',{name:'Profile saved',exact:true}).waitFor();
     let saved=(await page.evaluate(()=>window.openGrid.load())).document.profiles[0];
@@ -102,6 +117,8 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     assert.equal(saved.stream.preserveFullFrame,true);assert.equal(Object.hasOwn(saved,'mode'),false);
     assert.equal(saved.stream.helmet.shellBlur,1.4);
     assert.equal(saved.stream.helmet.scale,175);assert.equal(saved.stream.helmet.offsetY,-6);
+    assert.equal(saved.stream.windowMode,'borderless');
+    assert.deepEqual(saved.stream.crop,{left:0,right:12.5,top:0,bottom:0});
     assert.deepEqual(saved.helmet,originalHelmet);assert.deepEqual(saved.mask,originalMask);
     const helmetManifest=JSON.parse(await fs.readFile(path.join(dir,'runtime','OpenGridXR-stream-helmet-iracing.json')));
     assert.equal(helmetManifest.enabled,true);assert.equal(helmetManifest.streamOpacity,70);
@@ -129,6 +146,9 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     await page.reload();
     await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Stream',exact:true}).click();
     assert.equal(await number('Stream helmet size').inputValue(),'175');
+    assert.equal(await page.getByLabel('Window mode',{exact:true}).inputValue(),'borderless');
+    await page.getByText('Stream crop',{exact:true}).click();
+    assert.equal(await number('Stream crop right').inputValue(),'12.5');
     await page.getByRole('switch',{name:'Show helmet in stream',exact:true}).click();
     assert.equal(await page.getByAltText('Stream helmet preview').count(),0);
     await page.getByRole('button',{name:'Save profile',exact:true}).click();
@@ -154,6 +174,12 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     assert.equal(await page.evaluate(()=>window.openGrid.importSteadyXr('lmu')),null);
     assert.deepEqual(errors,[]);
     console.log('Stream UI: save/reload, independent helmet and assets, toggle off, native INI import/report/new draft, cancel and validation passed.');
+  }catch(error){
+    if(app){
+      const page=await app.firstWindow();
+      console.error('Stream UI failure state:',await page.locator('body').innerText());
+    }
+    throw error;
   }finally{
     if(app){await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.destroy();});await app.close();}
     await fs.rm(dir,{recursive:true,force:true});

@@ -6,7 +6,8 @@ import {
   outputArgs,
   assertSavedOutputProfile,
 } from "../desktop/runtime.cjs";
-import { createProfile } from "../src/model.mjs";
+import { createProfile, validateProfile } from "../src/model.mjs";
+import { toRuntimeIni } from '../desktop/runtime-config.cjs';
 test("stale or dead session status cannot claim a connected headset", () => {
   const s = {
     pid: 42,
@@ -88,4 +89,35 @@ test("installer accepts only the owned layer manifest and relative DLL filename"
       api_layer: { ...m.api_layer, library_path: "C:\\Windows\\foreign.dll" },
     }),
   );
+});
+
+test('output modes use the selected monitor and legacy profiles preserve fullscreen', () => {
+  const p = createProfile('iracing');
+  const displays = [{id:'42', primary:true, bounds:{x:-2560,y:0,width:2560,height:1440}}];
+  for (const mode of ['fullscreen','windowed','borderless']) {
+    p.stream.windowMode = mode;
+    assert.deepEqual(outputArgs(p,displays).slice(0,4), ['--display','-2560,0,2560,1440','--window-mode',mode]);
+  }
+  p.stream.idleOutput = 'hide';
+  assert.ok(outputArgs(p,displays).includes('hide'));
+  delete p.stream.windowMode;
+  p.stream.fullscreen = false;
+  assert.ok(!outputArgs(p,displays).includes('--fullscreen'));
+});
+
+test('stream crop, 72 FPS and output behavior reach native settings without changing headset crop', () => {
+  const p = createProfile('iracing');
+  const headsetCrop = {...p.view.crop};
+  Object.assign(p.stream, {fps:72, windowMode:'borderless', idleOutput:'hide', cockpitOnly:true,
+    outsideCarOutput:'clone', crop:{left:0,right:32.8,top:0,bottom:0}});
+  validateProfile(p);
+  const ini = toRuntimeIni({profiles:[p],selectedProfileId:p.id});
+  for (const line of ['OutputFps=72','OutputWindowMode=borderless','OutputCropRight=32.8',
+    'OutputIdleMode=hide','OutputCockpitOnly=1','OutputOutsideMode=clone']) assert.ok(ini.includes(line),line);
+  assert.deepEqual(p.view.crop,headsetCrop);
+  p.stream.crop.right = 46;
+  assert.throws(() => validateProfile(p), /crop/i);
+  p.stream.crop.right = 0;
+  p.stream.windowMode = 'invalid';
+  assert.throws(() => validateProfile(p), /window mode/i);
 });

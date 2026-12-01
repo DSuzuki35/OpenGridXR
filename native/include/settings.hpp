@@ -26,10 +26,15 @@ struct Config {
     double renderScale{100}, padding{}, smoothing{}, horizon{}, extraLeft{}, extraRight{},
         offsetX{}, offsetY{};
     unsigned eye{}, width{1920}, height{1080}, fps{60};
+    // Empty mode preserves the legacy --fullscreen startup flag.
+    std::wstring outputWindowMode;
+    std::wstring outputIdleMode{L"wait"}, outputOutsideMode{L"wait"};
+    bool outputCockpitOnly{};
+    bool outputSteadyFraming{};
     bool mirror{};
     bool stabilize{true}, adaptiveHorizon{};
     double pitchLock{}, mirrorLimit{-1}, mirrorSoftness{}, mirrorStretch{};
-    Edges crop{}, reserve{};
+    Edges crop{}, reserve{}, outputCrop{};
     std::array<std::vector<Point>, 2> contours;
     SharpeningSettings sharpening;
     SceneColorSettings visorColor;

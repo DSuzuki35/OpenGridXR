@@ -4,7 +4,7 @@
 #include <optional>
 
 namespace og {
-enum class OutputActivity { Scene, Wait, Transparent, Close, Clone };
+enum class OutputActivity { Scene, Wait, Transparent, Close, Clone, Hide };
 template<class Capture>
 void selectMonitorCapture(std::optional<Capture>& capture, OutputActivity mode) {
     if(mode!=OutputActivity::Clone)capture.reset();
@@ -15,6 +15,7 @@ inline std::optional<OutputActivity> outputActivity(std::wstring_view name) {
     if (name==L"transparent") return OutputActivity::Transparent;
     if (name==L"close") return OutputActivity::Close;
     if (name==L"clone") return OutputActivity::Clone;
+    if (name==L"hide") return OutputActivity::Hide;
     return {};
 }
 inline OutputActivity chooseOutput(bool live, OutputActivity idle, bool cockpitOnly, bool driving,

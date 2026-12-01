@@ -269,17 +269,24 @@ export default function App() {
       setDisplayError("Display discovery is not available in this build.");
       return;
     }
-    api
-      .listDisplays()
-      .then((items) => {
-        if (current) setDisplays(items);
-      })
-      .catch((error) => {
-        if (current)
-          setDisplayError(error.message || "Could not discover displays.");
-      });
+    let reading = false;
+    const refresh = async () => {
+      if (reading || window.document.hidden) return;
+      reading = true;
+      try {
+        const items = await api.listDisplays();
+        if (current) { setDisplays(items); setDisplayError(''); }
+      } catch (error) {
+        if (current) setDisplayError(error.message || 'Could not discover displays.');
+      } finally { reading = false; }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 2000);
+    window.document.addEventListener('visibilitychange', refresh);
     return () => {
       current = false;
+      clearInterval(timer);
+      window.document.removeEventListener('visibilitychange', refresh);
     };
   }, [tab, modules.stream]);
   useEffect(() => {
@@ -463,6 +470,9 @@ export default function App() {
       });
       return result;
     });
+  }
+  function applyOutput() {
+    action('apply-output', () => api.applyOutput(profile), result => result.message);
   }
   function newProfile() {
     const next = createProfile(profile.game, newName.trim() || "New setup");
@@ -1008,7 +1018,7 @@ export default function App() {
                 onMaskChange={(patch) => changeGroup("mask", patch)}
                 onViewChange={(patch) => changeGroup("view", patch)} />
             )}
-            {tab === "stream" && <StreamPage profile={profile} dirty={dirty} busy={busy} launch={launch} changeGroup={changeGroup} change={change} displays={displays} displayError={displayError} setExtraSymmetric={setExtraSymmetric} changeExtraArea={changeExtraArea}
+            {tab === "stream" && <StreamPage profile={profile} dirty={dirty} busy={busy} launch={launch} applyOutput={applyOutput} changeGroup={changeGroup} change={change} displays={displays} displayError={displayError} setExtraSymmetric={setExtraSymmetric} changeExtraArea={changeExtraArea}
               importSteadyXr={importSteadyXr} importReport={streamImportReport?.profileId === profile.id ? streamImportReport : null}
               dismissImportReport={() => setStreamImportReport(null)} helmetAvailable={modules.helmet !== false} colorCorrectionAvailable={modules.colorCorrection !== false} discardFraming={discardFraming} />}
 

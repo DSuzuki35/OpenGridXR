@@ -5,6 +5,9 @@
 #include "output_framing_preview.hpp"
 #include "output_activity.hpp"
 #include "output_monitor_clone.hpp"
+#include "output_window.hpp"
+#include "output_crop.hpp"
+#include "output_settings.hpp"
 #include "../telemetry/windows_memory.hpp"
 #include "stabilization.hpp"
 #include "stream_overlay_renderer.hpp"
@@ -161,16 +164,22 @@ class Renderer {
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         if (FAILED(device->CreateBuffer(&bd, nullptr, &constants)))
             return false;
+        if (!configureSampler(mirror)) return false;
+        // Overlay failure does not prevent the clean game image from rendering.
+        if (!game.empty()) overlays.initialize(device.Get(), context.Get(), game);
+        if (!game.empty()) streamHelmet.initialize(device.Get(), context.Get(), game);
+        return true;
+    }
+    bool configureSampler(bool mirror) {
+        if (!device) return false;
         D3D11_SAMPLER_DESC ss{};
         ss.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         ss.AddressU = ss.AddressV = ss.AddressW =
             mirror ? D3D11_TEXTURE_ADDRESS_MIRROR : D3D11_TEXTURE_ADDRESS_BORDER;
         ss.MaxLOD = D3D11_FLOAT32_MAX;
-        if (FAILED(device->CreateSamplerState(&ss, &sampler)))
-            return false;
-        // Overlay failure does not prevent the clean game image from rendering.
-        if (!game.empty()) overlays.initialize(device.Get(), context.Get(), game);
-        if (!game.empty()) streamHelmet.initialize(device.Get(), context.Get(), game);
+        ComPtr<ID3D11SamplerState> next;
+        if (FAILED(device->CreateSamplerState(&ss, &next))) return false;
+        sampler = std::move(next);
         return true;
     }
     bool resize() {
@@ -273,8 +282,9 @@ class Renderer {
         projection.up -= ph * crop.top / 100;
         projection.down += ph * crop.bottom / 100;
         settings.stabilization_crop = 0;
-        settings.framing_x = c.offsetX;
-        settings.framing_y = c.offsetY;
+        const bool outputTrim = c.outputSteadyFraming || c.outputCrop.left || c.outputCrop.right || c.outputCrop.top || c.outputCrop.bottom;
+        settings.framing_x = outputTrim ? 0 : c.offsetX;
+        settings.framing_y = outputTrim ? 0 : c.offsetY;
         settings.mirror_edges = c.mirror;
         settings.edge_reserve = {true, c.reserve.left, c.reserve.right, c.reserve.top,
                                  c.reserve.bottom};
@@ -296,6 +306,11 @@ class Renderer {
         else
             sy *= source / wanted;
         warp.output = {cx - sx / 2, cx + sx / 2, cy + sy / 2, cy - sy / 2};
+        if (outputTrim) {
+            // Trimming fits aspect and offsets after reserve, as factory presets expect.
+            warp = vrst::make_warp(frame.width, frame.height, settings, {}, projection);
+            og::applyOutputCrop(warp, c);
+        }
         // Keep feeding pose history during bypass so returning to the tuned
         // camera uses tracking from the same uninterrupted source.
         og::limit_stream_correction(warp, comparison.correction(correction, c.stabilize, GetTickCount64()),
@@ -399,8 +414,11 @@ class Renderer {
 };
 Renderer *active{};
 bool fullscreen{};
+bool borderless{};
 bool paused{};
+unsigned outputWidth{1920}, outputHeight{1080};
 RECT displayBounds{}, windowedBounds{};
+std::wstring displayIdentity;
 RECT cloneBounds{};
 std::wstring cloneIdentity;
 og::OutputActivity currentOutput=og::OutputActivity::Wait;
@@ -447,6 +465,7 @@ bool parse_display(const std::wstring &text, RECT &bounds) {
 void set_fullscreen(HWND window, bool enabled) {
     if (enabled == fullscreen)
         return;
+    fullscreen = enabled;
     if (enabled) {
         GetWindowRect(window, &windowedBounds);
         windowedStyle = GetWindowLongPtrW(window, GWL_STYLE);
@@ -454,7 +473,7 @@ void set_fullscreen(HWND window, bool enabled) {
         if (target.right <= target.left) {
             MONITORINFO monitor{sizeof(MONITORINFO)};
             if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
-                return;
+                { fullscreen = false; return; }
             target = monitor.rcMonitor;
         }
         SetWindowLongPtrW(window, GWL_STYLE, windowedStyle & ~WS_OVERLAPPEDWINDOW);
@@ -467,7 +486,32 @@ void set_fullscreen(HWND window, bool enabled) {
                      windowedBounds.bottom - windowedBounds.top,
                      SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    fullscreen = enabled;
+}
+void apply_window_mode(HWND window, const std::wstring& mode, unsigned width, unsigned height) {
+    outputWidth = width; outputHeight = height;
+    if (fullscreen) set_fullscreen(window, false);
+    borderless = mode == L"borderless";
+    SetWindowLongPtrW(window, GWL_STYLE, borderless ? WS_POPUP | WS_THICKFRAME : WS_OVERLAPPEDWINDOW);
+    if (displayBounds.right > displayBounds.left)
+        SetWindowPos(window, nullptr, displayBounds.left, displayBounds.top, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    og::sizeOutputClient(window, width, height);
+    if (mode == L"fullscreen") set_fullscreen(window, true);
+}
+void reconnect_output_display(HWND window) {
+    RECT target{};
+    if (!og::monitorBounds(displayIdentity, target)) {
+        MONITORINFO info{sizeof(info)};
+        if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) return;
+        target = info.rcMonitor;
+    }
+    displayBounds = target;
+    if (fullscreen)
+        SetWindowPos(window, nullptr, target.left, target.top, target.right-target.left,
+                     target.bottom-target.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    else if (!displayIdentity.empty())
+        SetWindowPos(window, nullptr, target.left, target.top, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 std::wstring waiting = L"Waiting for OpenGrid XR frames\nStart iRacing or Le "
                        L"Mans Ultimate in OpenXR mode.";
@@ -481,11 +525,25 @@ void transitionOutput(HWND window,og::OutputActivity mode) {
     }else if(currentOutput==og::OutputActivity::Transparent){
         SetWindowLongPtrW(window,GWL_EXSTYLE,style&~(WS_EX_LAYERED|WS_EX_TRANSPARENT));
     }
+    if (mode == og::OutputActivity::Hide) ShowWindow(window, SW_HIDE);
+    else if (currentOutput == og::OutputActivity::Hide) ShowWindow(window, SW_SHOWNOACTIVATE);
     og::selectMonitorCapture(monitorClone,mode);
     currentOutput=mode;
     InvalidateRect(window,nullptr,TRUE);
 }
 LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCCALCSIZE && borderless && !fullscreen) return 0;
+    if (msg == WM_NCHITTEST && borderless && !fullscreen) return og::borderlessHitTest(w, lp);
+    if (msg == WM_DPICHANGED) {
+        const auto* suggested = reinterpret_cast<const RECT*>(lp);
+        if (fullscreen) reconnect_output_display(w);
+        else {
+            SetWindowPos(w, nullptr, suggested->left, suggested->top, 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            og::sizeOutputClient(w, outputWidth, outputHeight);
+        }
+        return 0;
+    }
     if (msg == WM_SETCURSOR && fullscreen && LOWORD(lp) == HTCLIENT) {
         SetCursor(nullptr);
         return TRUE;
@@ -494,8 +552,9 @@ LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         PostQuitMessage(0);
         return 0;
     }
-    if(msg==WM_DISPLAYCHANGE && monitorClone){
-        monitorClone.emplace();
+    if(msg==WM_DISPLAYCHANGE){
+        if (monitorClone) monitorClone->reconnect();
+        reconnect_output_display(w);
         InvalidateRect(w,nullptr,FALSE);
     }
     if (msg == WM_SIZE) {
@@ -524,7 +583,7 @@ LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(dc, RGB(206, 199, 235));
         SetBkMode(dc, TRANSPARENT);
         r.top = r.bottom / 2 - 24;
-        DrawTextW(dc, currentOutput==og::OutputActivity::Clone ? L"Waiting for monitor capture. Move Clean Output off the monitor being cloned." : waiting.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK);
+        DrawTextW(dc, currentOutput==og::OutputActivity::Clone ? L"Waiting for monitor capture. The selected display may be disconnected or covered by Clean Output." : waiting.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK);
         EndPaint(w, &paint);
         return 0;
     }
@@ -564,6 +623,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     GetModuleFileNameW(nullptr, module, 32768);
     std::wstring path = (std::filesystem::path(module).parent_path() / L"OpenGridXR.ini").wstring();
     bool selftest = false, startFullscreen = false, framingStdin = false;
+    std::wstring startupMode;
     auto idleOutput=og::OutputActivity::Wait,outsideOutput=og::OutputActivity::Wait;
     bool cockpitOnly=false;
     for (int i = 1; i < argc; ++i) {
@@ -579,6 +639,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             framingStdin = true;
         else if (arg == L"--fullscreen")
             startFullscreen = true;
+        else if (arg == L"--window-mode" && i + 1 < argc) {
+            startupMode = argv[++i];
+            if (startupMode != L"windowed" && startupMode != L"fullscreen" && startupMode != L"borderless") {
+                LocalFree(argv); return 2;
+            }
+        }
         else if ((arg==L"--idle-output" || arg==L"--outside-car") && i+1<argc) {
             const auto mode=og::outputActivity(argv[++i]);
             if(!mode){LocalFree(argv);return 2;}
@@ -598,9 +664,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     LocalFree(argv);
     if(cloneBounds.right>cloneBounds.left)cloneIdentity=og::monitorIdentity(cloneBounds);
+    if(displayBounds.right>displayBounds.left)displayIdentity=og::monitorIdentity(displayBounds);
     if (game != "iracing" && game != "lmu")
         return 2;
     auto config = og::read_config(path, game);
+    if (startupMode.empty()) startupMode = startFullscreen ? L"fullscreen" : config.outputWindowMode;
+    if (startupMode.empty()) startupMode = L"windowed";
     auto savedConfig = config;
     og::OutputFramingReload framingReload(path, game);
     og::OutputFramingPreview framingPreview(framingStdin ? GetStdHandle(STD_INPUT_HANDLE) : nullptr);
@@ -610,16 +679,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     wc.lpszClassName = L"OpenGridXR.CleanOutput";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    RECT r{0, 0, LONG(std::min(config.width, 1280u)), LONG(std::min(config.height, 720u))};
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    RECT r{0, 0, LONG(config.width), LONG(config.height)};
+    AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForSystem());
     HWND window = CreateWindowW(wc.lpszClassName, L"OpenGrid XR - Clean Output",
                                 WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
                                 r.bottom - r.top, nullptr, nullptr, instance, nullptr);
     if (!window)
         return 3;
+    if (displayBounds.right > displayBounds.left)
+        SetWindowPos(window, nullptr, displayBounds.left, displayBounds.top, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    apply_window_mode(window, startupMode, config.width, config.height);
     ShowWindow(window, selftest ? SW_HIDE : show);
-    if (startFullscreen && !selftest)
-        set_fullscreen(window, true);
     og::Channel channel;
     if (!channel.open(game, 0) && !channel.pending())
         return 4;
@@ -648,6 +719,36 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if (quit)
             break;
         auto now = GetTickCount64();
+        // Explicit apply and live framing remain responsive while paused, without
+        // reclaiming the game's on-demand capture channel.
+        const bool restoreSavedFraming = framingPreview.poll(now);
+        if (const auto request = framingPreview.takeOutputRequest()) {
+            const auto saved = og::read_config(path, game);
+            og::applyOutputSettings(saved, config);
+            og::applyOutputSettings(saved, savedConfig);
+            idleOutput = og::outputActivity(saved.outputIdleMode).value_or(og::OutputActivity::Wait);
+            outsideOutput = og::outputActivity(saved.outputOutsideMode).value_or(og::OutputActivity::Wait);
+            cockpitOnly = saved.outputCockpitOnly;
+            if (request->display.right > request->display.left) {
+                displayBounds = request->display;
+                displayIdentity = og::monitorIdentity(displayBounds);
+            }
+            if (request->clone.right > request->clone.left) {
+                const auto nextIdentity = og::monitorIdentity(request->clone);
+                if (nextIdentity != cloneIdentity && monitorClone) monitorClone.emplace();
+                cloneBounds = request->clone; cloneIdentity = nextIdentity;
+            }
+            if (displayBounds.right > displayBounds.left && !fullscreen)
+                SetWindowPos(window, nullptr, displayBounds.left, displayBounds.top, 0, 0,
+                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            const auto mode = saved.outputWindowMode.empty() ?
+                (fullscreen ? L"fullscreen" : borderless ? L"borderless" : L"windowed") : saved.outputWindowMode;
+            apply_window_mode(window, mode, config.width, config.height);
+            if (renderer.device) renderer.configureSampler(config.mirror);
+            InvalidateRect(window, nullptr, FALSE);
+        }
+        framingReload.poll(savedConfig, now, restoreSavedFraming);
+        framingPreview.apply(savedConfig, config);
         if (paused && !cockpitOnly && idleOutput==og::OutputActivity::Wait) {
             // Leave the last composed canvas on screen. Releasing this viewer
             // stops on-demand eye copies and lets another consumer attach.
@@ -665,9 +766,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         // Disk checks belong to this output process, outside the game channel
         // lock. Keep session geometry and the renderer's pose reference intact.
-        const bool restoreSavedFraming = framingPreview.poll(now);
-        framingReload.poll(savedConfig, now, restoreSavedFraming);
-        framingPreview.apply(savedConfig, config);
         const bool driving=cockpitOnly && playerActivity.read(telemetryGame,now);
         const bool requestFrames=!cockpitOnly || driving;
         bool newFrame = false;

@@ -115,6 +115,7 @@ export function createProfile(game = "iracing", name) {
       width: 1920,
       height: 1080,
       fps: 60,
+      crop: { left: 0, right: 0, top: 0, bottom: 0 },
       mirror: false,
       mirrorLimit: 50,
       mirrorSoftness: 0,
@@ -369,10 +370,16 @@ export function validateProfile(p) {
   for (const k of ["offsetX", "offsetY"]) num(p.stream[k], k, -100, 100);
   num(p.stream.width, "Output width", 640, 7680, true);
   num(p.stream.height, "Output height", 360, 4320, true);
-  choice(p.stream.fps, [30, 60, 90, 120], "output frame rate");
+  num(p.stream.fps, "Output frame rate", 30, 120, true);
+  if (p.stream.windowMode !== undefined) choice(p.stream.windowMode, ['fullscreen','windowed','borderless'], 'Output window mode');
+  if (p.stream.framingMode !== undefined) choice(p.stream.framingMode, ['legacy','steadyxr'], 'Stream framing mode');
+  if (p.stream.crop !== undefined) {
+    obj(p.stream.crop, 'Stream crop');
+    for (const edge of ['left','right','top','bottom']) num(p.stream.crop[edge], `Stream crop ${edge}`, 0, 45);
+  }
   bool(p.stream.mirror, "Mirror edges");
   for (const key of ["idleOutput", "outsideCarOutput"])
-    if (p.stream[key] !== undefined) choice(p.stream[key], ["wait","transparent","close","clone"], key);
+    if (p.stream[key] !== undefined) choice(p.stream[key], ["wait","transparent","close","clone","hide"], key);
   if (p.stream.cockpitOnly !== undefined) bool(p.stream.cockpitOnly, "In-car output only");
   if (p.stream.cloneDisplayId !== undefined && (typeof p.stream.cloneDisplayId !== "string" || !/^(primary|-?\d{1,20})$/.test(p.stream.cloneDisplayId)))
     fail("Invalid clone display.");

@@ -8,7 +8,7 @@ struct CaptureProbe {
 };
 int main(){
     using Mode=OutputActivity;
-    for(auto mode:{Mode::Wait,Mode::Clone,Mode::Transparent,Mode::Close}){
+    for(auto mode:{Mode::Wait,Mode::Clone,Mode::Transparent,Mode::Close,Mode::Hide}){
         if(chooseOutput(false,mode,true,true,Mode::Transparent,5000,0)!=mode)return 1;
         if(chooseOutput(true,Mode::Close,true,false,mode,5000,2000)!=mode)return 2;
         if(chooseOutput(true,Mode::Close,true,true,mode,5000,0)!=Mode::Scene)return 3;

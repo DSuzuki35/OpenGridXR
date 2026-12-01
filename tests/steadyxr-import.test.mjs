@@ -58,7 +58,9 @@ test('imports representative saved preset into a fresh validated streaming profi
   validateProfile(p);
   assert.equal(p.game, 'lmu'); assert.equal(p.stream.preserveFullFrame, true); assert.equal(Object.hasOwn(p,'mode'),false); assert.equal(p.name, 'My import');
   assert.notEqual(p.id, existing.id); assert.deepEqual(existing, before);
-  assert.deepEqual(p.view.crop, {left:2.5,right:3.5,top:4.5,bottom:5.5});
+  assert.deepEqual(p.stream.crop, {left:2.5,right:3.5,top:4.5,bottom:5.5});
+  assert.equal(p.stream.framingMode,'steadyxr');
+  assert.deepEqual(p.view.crop, createProfile('lmu').view.crop, 'Source trims only affect the stream');
   assert.deepEqual(p.stream.reserve, {left:2.5,right:10,top:5,bottom:7.5});
   for (const [key,value] of Object.entries({smoothing:63.5,separateSmoothing:true,horizontalSmoothing:27.8,verticalSmoothing:83.6,horizonLock:80,pitchLock:27.5,adaptiveHorizon:true,
     mirror:true,mirrorLimit:12,mirrorSoftness:65,mirrorStretch:22.5,eye:1,offsetX:-35,offsetY:22.5,
@@ -66,7 +68,7 @@ test('imports representative saved preset into a fresh validated streaming profi
     assert.equal(p.stream[key], value, key);
   assert.ok(imported.some(x => /reserve/i.test(x)));
   assert.ok(warnings.some(x => /other eye/i.test(x)));
-  assert.ok(warnings.some(x => /input trims.*framing.*stabilization area/i.test(x)), 'Different crop/reserve semantics are reported');
+  assert.ok(!warnings.some(x => /input trims/i.test(x)), 'Stream crop preserves post-reserve trim semantics');
   assert.equal(p.helmet.enabled, false);
 });
 
@@ -80,6 +82,16 @@ test('legacy integer fallback and absent fields use steadyXR loading defaults', 
   assert.equal(p.stream.extraLeft,0); assert.equal(p.stream.extraRight,0);
 });
 
+test('SteadyXR 1.1 preserves its 72 FPS rate and independent smoothing when importing', () => {
+  const {profile:p,warnings}=importSteadyXrPreset(`[Preview]\nSmoothingTenths=742\nSeparateSmoothing=1\nHorizontalSmoothingTenths=486\nVerticalSmoothingTenths=855\nCropTenths=332\nHorizonTenths=160\nAdaptiveHorizon=0\nPitchTenths=33\nEye=1\nHorizontalOffsetTenths=-626\nVerticalOffsetTenths=-350\nFPS=72\nMode=1`);
+  assert.equal(p.stream.fps,72);
+  assert.deepEqual([p.stream.smoothing,p.stream.horizontalSmoothing,p.stream.verticalSmoothing,p.stream.separateSmoothing],[74.2,48.6,85.5,true]);
+  assert.deepEqual(p.stream.reserve,{left:16.6,right:16.6,top:16.6,bottom:16.6});
+  assert.equal(p.stream.horizonLock,16); assert.equal(p.stream.adaptiveHorizon,false);
+  assert.deepEqual([p.stream.offsetX,p.stream.offsetY],[-62.6,-35]);
+  assert.ok(!warnings.some(x=>/FPS/.test(x)));
+});
+
 test('disabled stabilization preserves the source tuning and framing for later use', () => {
   const {profile:p} = importSteadyXrPreset(full.replace('Stabilize=1','Stabilize=0'));
   assert.equal(p.stream.stabilize,false);
@@ -87,13 +99,31 @@ test('disabled stabilization preserves the source tuning and framing for later u
   assert.equal(p.stream.offsetX,-35); assert.equal(p.stream.mirror,true);
 });
 
-test('clamps with explicit reports, preserves minimum cropped area and matches source FPS fallback', () => {
+test('clamps with explicit reports, preserves upstream stream trims and matches source FPS fallback', () => {
   const {profile:p,warnings} = importSteadyXrPreset(`[Preview]\nEye=0\nSmoothingTenths=1200\nCropLeftTenths=450\nCropRightTenths=450\nOutputWidth=320\nOutputHeight=180\nFPS=48\nAspectNumerator=4\nAspectDenominator=3\n[LeftEyeReserve]\nEnabled=1\nLeftTenths=350`);
   validateProfile(p); assert.equal(p.stream.smoothing,100); assert.equal(p.stream.reserve.left,30);
-  assert.equal(p.view.crop.left+p.view.crop.right,70); assert.equal(p.stream.width,640); assert.equal(p.stream.height,360);
+  assert.equal(p.stream.crop.left+p.stream.crop.right,90); assert.equal(p.stream.width,640); assert.equal(p.stream.height,360);
   assert.equal(p.stream.fps,60);
-  for(const term of ['SmoothingTenths','reserve','crop','OutputWidth','OutputHeight','FPS','aspect'])
+  for(const term of ['SmoothingTenths','reserve','OutputWidth','OutputHeight','FPS','aspect'])
     assert.ok(warnings.some(x=>x.toLowerCase().includes(term.toLowerCase())),term);
+});
+
+test('SteadyXR 1.1 borderless and legacy fullscreen preferences map to the output mode',()=>{
+  for (const [settings,mode] of [['AutoFullscreen=0','windowed'],['AutoFullscreen=1','fullscreen'],['AutoFullscreen=1\nBorderlessOutput=1','borderless'],['AutoFullscreen=0\nBorderlessOutput=1','borderless']]) {
+    const {profile,warnings}=importSteadyXrPreset(`[Preview]\nSmoothing=40\n${settings}`);
+    assert.equal(profile.stream.windowMode,mode);
+    assert.ok(!warnings.some(x=>/borderlessoutput/i.test(x)));
+  }
+});
+
+test('SteadyXR 1.1 extended crop reports the supported reserve limit without affecting headset trim',()=>{
+  const {profile,warnings}=importSteadyXrPreset('[Preview]\nCropTenths=970\nCropRightTenths=328');
+  assert.deepEqual(profile.stream.reserve,{left:30,right:30,top:30,bottom:30});
+  assert.deepEqual(profile.stream.crop,{left:0,right:32.8,top:0,bottom:0});
+  assert.deepEqual(profile.view.crop,createProfile().view.crop);
+  assert.ok(warnings.some(x=>/reserve.*48.5.*30/i.test(x)));
+  const enabled=importSteadyXrPreset('[Preview]\nCropTenths=970\n[LeftEyeReserve]\nEnabled=1');
+  assert.ok(enabled.warnings.some(x=>/reserve.*35.*30/i.test(x)), 'Enabled per-eye controls clamp their absent-key fallback to the upstream maximum first');
 });
 
 test('disabled per-eye reserve and render ignore stored values; asymmetric amounts override editing preference', () => {

@@ -137,7 +137,7 @@ function outputArgs(profile, displays) {
   return [
     "--display",
     [b.x, b.y, b.width, b.height].map(Math.round).join(","),
-    ...(profile.stream.fullscreen !== false ? ["--fullscreen"] : []),
+    ...(profile.stream.windowMode ? ['--window-mode', profile.stream.windowMode] : profile.stream.fullscreen !== false ? ["--fullscreen"] : []),
     ...(profile.stream.idleOutput && profile.stream.idleOutput !== "wait" ? ["--idle-output",profile.stream.idleOutput] : []),
     ...(profile.stream.cockpitOnly ? ["--outside-car",profile.stream.outsideCarOutput ?? "clone"] : []),
     ...cloneArgs(profile.stream, displays),
@@ -170,6 +170,7 @@ function assertSavedOutputProfile(doc, profile) {
 function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.APPDATA || runtimeDir, 'opengrid-xr'), testMode = false, prepareAssets = async () => {}, transformDocument = doc => doc, outputEnabled = () => true, getLmuPreferences = async () => ({cpuCacheAffinity:false}), lmuRendering = null }) {
   const manifest = path.join(runtimeDir, "OpenGridXR.json");
   let output = null;
+  let outputProfile = null;
   let outputFraming = null;
   // Reuse one LMU service so saves do not repeat registry/Steam discovery.
   const lmu = () => lmuRendering ||= createLmuRendering({dataDir,runtimeDir,sourceDir});
@@ -428,6 +429,7 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
       { cwd: runtimeDir, windowsHide: false, stdio: ['pipe', 'ignore', 'ignore'] },
     );
     outputFraming?.close();
+    outputProfile = {id: profile.id, game: profile.game};
     const framing = outputFraming = createOutputFraming(output.stdin, profile);
     output.once('exit', () => framing.close());
     await new Promise((resolve, reject) => {
@@ -446,6 +448,25 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
     outputFraming = null;
     if (output && output.exitCode === null) output.kill();
     output = null;
+    outputProfile = null;
+  }
+  async function applyOutput(doc, profile, displays) {
+    if (!outputEnabled()) throw new Error('Clean Output is disabled in Settings.');
+    assertSavedOutputProfile(doc, profile);
+    if (!output || output.exitCode !== null || !output.stdin?.writable)
+      throw new Error('Open Clean Output before applying its settings.');
+    if (outputProfile?.id !== profile.id || outputProfile.game !== profile.game)
+      throw new Error('Close Clean Output and open it with this profile first.');
+    const args = outputArgs(profile, displays);
+    const bounds = args[args.indexOf('--display') + 1];
+    const cloneIndex = args.indexOf('--clone-display');
+    const cloneBounds = cloneIndex < 0 ? '0,0,0,0' : args[cloneIndex + 1];
+    await writeConfig(doc);
+    outputFraming?.reset();
+    await new Promise((resolve, reject) => {
+      output.stdin.write(`output ${bounds.replaceAll(',', ' ')} ${cloneBounds.replaceAll(',', ' ')}\n`, error => error ? reject(error) : resolve());
+    });
+    return {message: 'Saved output settings sent to Clean Output.'};
   }
   function previewOutputFraming(request, selectedProfileId) {
     if (!request || !outputEnabled()) { outputFraming?.reset(); return false; }
@@ -453,7 +474,7 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
   }
   function resetOutputFraming() { outputFraming?.reset(); }
   return { status, sessionsStatus, lmuDiagnosticsStatus, install, remove, writeConfig, launch, closeOutput, ensureGamesClosed,
-    previewOutputFraming, resetOutputFraming };
+    previewOutputFraming, resetOutputFraming, applyOutput };
 }
 module.exports = {
   createRuntime,

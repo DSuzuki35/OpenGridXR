@@ -96,6 +96,16 @@ int main() {
             require(WriteFile(writer, line.data(), DWORD(line.size()), &written, nullptr) &&
                     written == line.size(), "preview command written");
         };
+        send("output -2560 0 2560 1440 0 0 1920 1080\n");
+        require(preview.poll(10), "explicit output apply requests saved settings");
+        const auto outputRequest = preview.takeOutputRequest();
+        require(outputRequest && outputRequest->display.left == -2560 &&
+                outputRequest->display.right == 0 && outputRequest->clone.bottom == 1080,
+                "output command carries validated output and clone display bounds");
+        require(!preview.takeOutputRequest(), "output command consumed once");
+        send("output 0 0 1 1\noutput 0 0 1920 1080 trailing\noutput 0 0 1920 1080 1 2\n");
+        preview.poll(20);
+        require(!preview.takeOutputRequest(), "invalid and partial output commands rejected");
         og::Config savedPreview, livePreview;
         savedPreview.reserve = {4, 4, 4, 4}; savedPreview.offsetX = 2;
         livePreview.eye = 1; livePreview.crop = {1, 2, 3, 4};

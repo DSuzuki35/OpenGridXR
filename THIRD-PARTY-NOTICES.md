@@ -6,6 +6,8 @@ Required Notice: Copyright (c) 2026 Dan Suzuki (https://github.com/DSuzuki35/Ope
 
 ## Horizonlock VR / SteadyXR
 
+The output window behavior, framing and factory presets in OpenGrid XR 1.3.0 also reference SteadyXR 1.1.0, commit `e04564ca04d535c747d8012db147535d8ec88bc6`, offered by Dan Suzuki under PolyForm Noncommercial 1.0.0. Required Notice: Copyright (c) 2026 Dan Suzuki. [SteadyXR source](https://github.com/DSuzuki35/steadyXR/tree/e04564ca04d535c747d8012db147535d8ec88bc6)
+
 The native stabilization math derives from [Dan Suzuki's Horizonlock VR / SteadyXR](https://github.com/DSuzuki35/horizonlock-vr), reference commit `0b2d88ae64d28907a72eb95b8920c7f90a7a42ae`. The imported `core.hpp` and `core.cpp` are in `native/third_party/horizonlock`. Dan Suzuki, as their copyright holder with authority to license them, additionally offers the copies included in OpenGrid XR 0.3.12 under PolyForm Noncommercial 1.0.0. The explicit additional grant and provenance are in [NOTICE-OpenGridXR.md](native/third_party/horizonlock/NOTICE-OpenGridXR.md). The original GPL-2.0 license text is retained beside those files, and prior GPL grants remain effective. No Director, gaze, natural-headmotion feature, timed licence or expiry mechanism is included in OpenGrid XR.
 
 ## GSI steering wheels and SimHub observer

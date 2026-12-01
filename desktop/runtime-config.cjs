@@ -198,6 +198,15 @@ function toRuntimeIni(doc, {lmuPreferences={}} = {}) {
       OutputWidth: s.width,
       OutputHeight: s.height,
       OutputFps: s.fps,
+      OutputWindowMode: s.windowMode ?? (s.fullscreen === false ? 'windowed' : 'fullscreen'),
+      OutputFramingMode: s.framingMode ?? 'legacy',
+      OutputCropLeft: s.crop?.left ?? 0,
+      OutputCropRight: s.crop?.right ?? 0,
+      OutputCropTop: s.crop?.top ?? 0,
+      OutputCropBottom: s.crop?.bottom ?? 0,
+      OutputIdleMode: s.idleOutput ?? 'wait',
+      OutputCockpitOnly: s.cockpitOnly ? 1 : 0,
+      OutputOutsideMode: s.outsideCarOutput ?? 'clone',
       Mirror: s.mirror ? 1 : 0,
     };
     sections.push(

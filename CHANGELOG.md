@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Added SteadyXR 1.1.0 camera presets, including the original Motion and No Motion factory framing, and **Dan Suzuki Motion On** from Dan's current 4K/72 FPS setup with independent horizontal and vertical smoothing.
+- Added output-only crop, fullscreen/windowed/borderless modes and **Apply output** for updating an open Clean Output window. Windowed output uses the configured resolution as its client size.
+- Improved output monitor reconnection and retained the last monitor-clone frame for brief capture interruptions. Added automatic hide/show while waiting for XR frames.
+- Fixed brief VR overlay disappearance during shared-buffer contention and temporary stereo wheel image waits.
+
+Build and sign this version on the signing PC. Update the runtime layer with the sims closed before testing the VR changes.
+
 ## 1.3.0-beta.1
 
 - Added GSI Artemis and X29+ from the models supplied by Gomez Sim Industries, with optimized geometry and sharply packed control textures.

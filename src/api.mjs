@@ -190,6 +190,7 @@ const preview = {
   async removeRuntime() {
     throw new Error("Use the Windows app to manage its connection.");
   },
+  async applyOutput() { throw new Error('Apply output requires the Windows app.'); },
   async launchOutput() {
     throw new Error("Clean output requires the Windows app.");
   },

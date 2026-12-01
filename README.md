@@ -12,15 +12,17 @@ A Windows OpenXR toolkit for **iRacing** and **Le Mans Ultimate**. Place a wheel
 
 If you run into an issue, feel free to clone or fork the repository, open it with your favorite AI coding tool, and ask it to investigate and fix the problem. Review and test the changes, then submit a pull request with a short explanation and your test results. See [Contributing](CONTRIBUTING.md) for build instructions. A reply or merge is not guaranteed.
 
-## Try 1.3.0-beta.1
+## Version 1.3.0
 
-The new [beta installer](https://github.com/DSuzuki35/OpenGridXR/releases/tag/v1.3.0-beta.1) adds:
+Version 1.3.0 includes:
 
 - **GSI Artemis and X29+:** detailed materials, sharper encoders and 2048-pixel rendering per eye. Models supplied by Gomez Sim Industries. [Preview and setup](docs/steering-wheels.md)
 - **Artemis UltraLink:** live mode names in the ring windows and optional colored game values on the knobs. [SimHub setup](docs/simhub-wheel-lights.md)
 - **Improved experimental driver:** fitted grips for both new wheels, smoother joints and corrected sleeve contours. [Controls](docs/driver-test.md#fit-the-seat-and-body)
+- **SteadyXR 1.1.0 output controls and presets:** exact window sizing, borderless mode, live output changes and Dan Suzuki Motion On. [Stream setup](docs/streaming.md)
+- **VR overlay stability:** retain the last complete overlay image during brief capture contention or wheel image waits.
 
-Choose the **Beta** update channel in Setup, or install manually. Stable users remain on 1.2.2. The higher-resolution wheels use more GPU time and memory; compare frametimes on your system.
+The higher-resolution wheels use more GPU time and memory; compare frametimes on your system. Update the runtime layer with the sims closed after installing the signed build.
 
 **Highly experimental — anatomy is still rather questionable.** Expect clipping and imperfect hand contact or elbows. Disabled by default; benchmark before keeping it on. [Driver setup, limitations and asset credits](docs/driver-test.md)
 
@@ -28,7 +30,7 @@ The app retains the cleanup of unnecessary menu entries and features to keep it 
 
 **LMU multi-view rendering.** In **LMU QVFR & VRS**, enable **Multi-view rendering (experimental)**. OpenGrid adds a Direct3D 11 instancing path for compatible hardware alongside the NVIDIA path. After restarting LMU, open **Actual rendered views** to check which rendering path ran and how many focus passes each eye reused. The shader conversion and LMU focus work build on Williem3's Sim-QVFR. [MVR setup and screenshot](docs/lmu-rendering.md#try-multi-view-rendering-in-110) · [Sim-QVFR](https://github.com/Williem3/Sim-QVFR)
 
-**Camera presets and comparison.** In **Stream → Camera behavior**, select **Natural**, **Stream Comfort**, **Strong Leveling** or **Dan Suzuki**. Save and reopen Clean Output. Press **B** in that window for a 20-second comparison with the original camera pose or **P** to pause. The stabilization math and preset values come from Dan Suzuki's HorizonLock VR / SteadyXR. [Camera settings and screenshot](docs/streaming.md#camera-presets-in-110) · [SteadyXR feature comparison](docs/horizon-lock.md)
+**Camera presets and comparison.** In **Stream → Camera behavior**, choose Responsive, Stream Comfort, Strong Leveling, a SteadyXR 1.1.0 factory Dan preset or **Dan Suzuki Motion On**. Save and choose **Apply output** to update the open window. Fullscreen, Windowed and Borderless modes are available. Press **B** for a 20-second camera comparison or **P** to pause. [Camera settings](docs/streaming.md#camera-presets)
 
 
 ## In the headset

@@ -4,14 +4,77 @@ import {createDocument, createProfile, validateProfile, parseProfile} from '../s
 import {toRuntimeIni} from '../desktop/runtime-config.cjs';
 import {effectiveDocument, moduleDefaults} from '../src/modules.mjs';
 import {streamHelmetAppearance} from '../src/helmet.mjs';
-import {cameraPreset} from '../src/camera-presets.mjs';
+import {cameraPreset,cameraPresets} from '../src/camera-presets.mjs';
 
 test('camera presets apply upstream tuning and convert total crop to reserve per edge',()=>{
   for(const [id,smoothing,horizon,margin,limit,softness] of [
     ['natural',25,25,4,10,60],['comfort',60,50,6,12,70],['strong',70,85,7.5,12,75]
   ]){
-    assert.deepEqual(cameraPreset(id),{stabilize:true,smoothing,horizonLock:horizon,adaptiveHorizon:true,
+    assert.deepEqual(cameraPreset(id),{stabilize:true,smoothing,separateSmoothing:false,horizontalSmoothing:smoothing,verticalSmoothing:smoothing,horizonLock:horizon,adaptiveHorizon:true,
       reserve:{left:margin,right:margin,top:margin,bottom:margin}, mirror:true,mirrorLimit:limit,mirrorSoftness:softness});
+  }
+});
+
+test('Responsive keeps the old natural ID and resets advanced smoothing without replacing output preferences',()=>{
+  assert.deepEqual(cameraPreset('responsive'),cameraPreset('natural'));
+  const p=createProfile('lmu');
+  Object.assign(p.stream,{separateSmoothing:true,horizontalSmoothing:10,verticalSmoothing:90,width:2560,height:1440,eye:0});
+  Object.assign(p.stream,cameraPreset('responsive'));
+  assert.deepEqual([p.stream.separateSmoothing,p.stream.smoothing,p.stream.horizontalSmoothing,p.stream.verticalSmoothing],[false,25,25,25]);
+  assert.deepEqual([p.stream.width,p.stream.height,p.stream.eye],[2560,1440,0]);
+});
+
+test('Dan Suzuki Motion On applies the current saved camera, independent smoothing and 72 FPS',()=>{
+  const p=createProfile('lmu');
+  const headset=structuredClone(p.view), helmet=structuredClone(p.stream.helmet);
+  Object.assign(p.stream,cameraPreset('dan-suzuki-motion-on'));
+  for (const [key,value] of Object.entries({smoothing:74.2,separateSmoothing:true,horizontalSmoothing:48.6,verticalSmoothing:85.5,
+    horizonLock:16,adaptiveHorizon:false,pitchLock:3.3,eye:1,offsetX:-62.6,offsetY:-35,mirror:true,
+    mirrorLimit:29.3,mirrorSoftness:100,mirrorStretch:31.6,width:3840,height:2160,fps:72,fullscreen:true,
+    extraSymmetric:true,extraLeft:0,extraRight:0,preserveFullFrame:true})) assert.equal(p.stream[key],value,key);
+  assert.deepEqual(p.stream.reserve,{left:16.6,right:16.6,top:16.6,bottom:16.6});
+  assert.deepEqual(p.stream.crop,{left:0,right:0,top:0,bottom:0});
+  assert.equal(p.stream.framingMode,'steadyxr');
+  assert.deepEqual(p.view,headset); assert.deepEqual(p.stream.helmet,helmet);
+  validateProfile(p);
+  p.stream.reserve.left=0;
+  assert.equal(cameraPreset('dan-suzuki-motion-on').reserve.left,16.6);
+});
+
+test('SteadyXR 1.1 Dan factory presets preserve exact post-reserve framing and all three smoothing axes',()=>{
+  for (const [id,smoothing,mirrorLimit] of [['steadyxr-dan-motion',82.5,29.3],['steadyxr-dan-no-motion',40,10]]) {
+    const p=createProfile('lmu');
+    Object.assign(p.stream,{separateSmoothing:true,horizontalSmoothing:12,verticalSmoothing:96});
+    const headset=structuredClone(p.view);
+    Object.assign(p.stream,cameraPreset(id));
+    assert.deepEqual([p.stream.smoothing,p.stream.horizontalSmoothing,p.stream.verticalSmoothing,p.stream.separateSmoothing],[smoothing,smoothing,smoothing,false]);
+    assert.deepEqual(p.stream.reserve,{left:9.7,right:9.7,top:9.7,bottom:9.7});
+    assert.deepEqual(p.stream.crop,{left:0,right:32.8,top:0,bottom:0});
+    assert.deepEqual([p.stream.offsetX,p.stream.offsetY,p.stream.horizonLock,p.stream.pitchLock],[-11.7,-35,21.1,3.3]);
+    assert.deepEqual([p.stream.width,p.stream.height,p.stream.fps,p.stream.windowMode],[3840,2160,60,'fullscreen']);
+    assert.equal(p.stream.mirrorLimit,mirrorLimit); assert.deepEqual(p.view,headset);
+    assert.equal(p.stream.framingMode,'steadyxr');
+    validateProfile(p);
+  }
+  assert.ok(cameraPresets.some(x=>x.id==='dan-suzuki-motion-on' && x.label==='Dan Suzuki Motion On'));
+  assert.equal(new Set(cameraPresets.map(x=>x.id)).size,cameraPresets.length);
+});
+
+test('legacy Dan restores its original uncropped shot after a factory preset while tuning presets retain shot framing',()=>{
+  for (const id of ['dan-suzuki','dan-no-motion']) {
+    const p=createProfile();
+    Object.assign(p.stream,cameraPreset('steadyxr-dan-motion'));
+    Object.assign(p.stream,cameraPreset(id));
+    assert.deepEqual(p.stream.crop,{left:0,right:0,top:0,bottom:0});
+    assert.deepEqual(p.stream.reserve,{left:18,right:18,top:18,bottom:18});
+    assert.equal(p.stream.framingMode,'legacy');
+  }
+  for (const id of ['responsive','comfort','strong']) {
+    const p=createProfile();
+    Object.assign(p.stream,cameraPreset('steadyxr-dan-motion'));
+    Object.assign(p.stream,cameraPreset(id));
+    assert.equal(p.stream.crop.right,32.8);
+    assert.equal(p.stream.framingMode,'steadyxr');
   }
 });
 test('bypass persists without changing camera tuning and old profiles enable correction',()=>{
@@ -70,8 +133,8 @@ test('Dan Suzuki applies the saved LMU stream camera and framing without copying
   const profile=createProfile('lmu');
   const tuning=cameraPreset('dan-suzuki');
   assert.deepEqual(tuning,{
-    stabilize:true, smoothing:82.5, horizonLock:21.1, adaptiveHorizon:true, pitchLock:3.3,
-    reserve:{left:18,right:18,top:18,bottom:18}, eye:1, offsetX:-77, offsetY:-28.3,
+    stabilize:true, smoothing:82.5, separateSmoothing:false,horizontalSmoothing:82.5,verticalSmoothing:82.5,horizonLock:21.1, adaptiveHorizon:true, pitchLock:3.3,
+    reserve:{left:18,right:18,top:18,bottom:18}, crop:{left:0,right:0,top:0,bottom:0}, framingMode:'legacy', eye:1, offsetX:-77, offsetY:-28.3,
     mirror:true, mirrorLimit:29.3, mirrorSoftness:100, mirrorStretch:31.6,
     preserveFullFrame:true, extraSymmetric:true, extraLeft:0, extraRight:0,
   });

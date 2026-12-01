@@ -1,6 +1,6 @@
 import {useEffect, useState} from "react";
 import {usesFullRenderArea} from "../model.mjs";
-import {cameraPreset} from "../camera-presets.mjs";
+import {cameraPreset, cameraPresets} from "../camera-presets.mjs";
 import {Monitor, ScanLine, Eye, ShieldCheck, Expand} from "lucide-react";
 import {Button, Panel, Range, Stepper, Toggle, Segmented, Note} from "./Controls.jsx";
 import {TrackArt} from "./ContourEditor.jsx";
@@ -8,7 +8,7 @@ import SceneColorFilter from "./SceneColorFilter.jsx";
 import {colorPresetIsIdentity, resolvedColorPreset} from "../color-correction.mjs";
 import {api, isBrowserPreview} from "../api.mjs";
 import {StreamHelmetPreview, StreamHelmetControls} from './StreamHelmet.jsx';
-export default function StreamPage({profile,dirty,busy,launch,changeGroup,change,displays,displayError,setExtraSymmetric,changeExtraArea,importSteadyXr,importReport,dismissImportReport,helmetAvailable,colorCorrectionAvailable,discardFraming}) {
+export default function StreamPage({profile,dirty,busy,launch,applyOutput,changeGroup,change,displays,displayError,setExtraSymmetric,changeExtraArea,importSteadyXr,importReport,dismissImportReport,helmetAvailable,colorCorrectionAvailable,discardFraming}) {
   const followSession = !dirty && !isBrowserPreview && (helmetAvailable && profile.stream.helmet?.enabled || colorCorrectionAvailable && profile.colorCorrection?.enabled);
   const [session, setSession] = useState(null);
   useEffect(() => {
@@ -112,6 +112,7 @@ export default function StreamPage({profile,dirty,busy,launch,changeGroup,change
                       >
                         {busy === "launch" ? "Opening…" : "Open output"}
                       </Button>
+                      <Button onClick={applyOutput} disabled={!!busy || dirty} title="Apply saved settings to the open Clean Output window">Apply output</Button>
                     </div>
                   </Panel>
                   <StreamHelmetControls profile={profile} changeGroup={changeGroup} available={helmetAvailable} />
@@ -163,7 +164,8 @@ export default function StreamPage({profile,dirty,busy,launch,changeGroup,change
                             })
                           }
                         >
-                          {[30, 60, 90, 120].map((fps) => (
+                          {![30,60,72,90,120].includes(profile.stream.fps) && <option value={profile.stream.fps}>{profile.stream.fps} fps</option>}
+                          {[30, 60, 72, 90, 120].map((fps) => (
                             <option key={fps} value={fps}>
                               {fps} fps
                             </option>
@@ -223,15 +225,14 @@ export default function StreamPage({profile,dirty,busy,launch,changeGroup,change
                             )}
                         </select>
                       </div>
-                      <Toggle
-                        label="Start fullscreen"
-                        bindingAction="stream.fullscreen"
-                        description="Borderless output on the selected display"
-                        checked={profile.stream.fullscreen !== false}
-                        onChange={(fullscreen) =>
-                          changeGroup("stream", { fullscreen })
-                        }
-                      />
+                      <div className="select-field">
+                        <label htmlFor="output-window-mode">Window mode</label>
+                        <select id="output-window-mode" value={profile.stream.windowMode ?? (profile.stream.fullscreen === false ? 'windowed' : 'fullscreen')}
+                          onChange={event => changeGroup('stream', {windowMode:event.target.value, fullscreen:event.target.value === 'fullscreen'})}>
+                          <option value="fullscreen">Fullscreen</option><option value="windowed">Windowed</option><option value="borderless">Borderless</option>
+                        </select>
+                        <small>Windowed and borderless use the output resolution. Save and apply output to resize the open window.</small>
+                      </div>
                       {displayError && <Note tone="amber">{displayError}</Note>}
                       <div className="panel-divider" />
                       {[
@@ -240,7 +241,7 @@ export default function StreamPage({profile,dirty,busy,launch,changeGroup,change
                       ].map(([key,label,fallback]) => <div className="select-field" key={key}>
                         <label htmlFor={key}>{label}</label>
                         <select id={key} value={profile.stream[key] ?? fallback} onChange={e=>changeGroup("stream",{[key]:e.target.value})}>
-                          <option value="wait">Show waiting screen</option><option value="transparent">Make window transparent</option>
+                          <option value="wait">Show waiting screen</option><option value="hide">Hide until frames return</option><option value="transparent">Make window transparent</option>
                           <option value="close">Close output window</option><option value="clone">Clone a monitor</option>
                         </select>
                       </div>)}
@@ -289,6 +290,13 @@ export default function StreamPage({profile,dirty,busy,launch,changeGroup,change
                       </div>
                       </details>
                       <Button onClick={discardFraming} disabled={!!busy || !dirty}>Discard framing changes</Button>
+                      <details>
+                        <summary>Stream crop</summary>
+                        <p className="panel-description">Trim the stabilized picture after reserve and camera correction. Save and apply output to update the shot.</p>
+                        {['left','right','top','bottom'].map(edge => <Range key={edge} label={`Stream crop ${edge}`} max={45} step={0.1}
+                          value={profile.stream.crop?.[edge] ?? 0}
+                          onChange={value => changeGroup('stream', {crop:{left:0,right:0,top:0,bottom:0,...profile.stream.crop,[edge]:value}})} />)}
+                      </details>
                     </Panel>
                   </div>
                 </div>
@@ -298,21 +306,17 @@ export default function StreamPage({profile,dirty,busy,launch,changeGroup,change
                       Camera preset
                       <select id="stream-camera-preset" value="" onChange={event => {
                         const tuning = cameraPreset(event.target.value);
-                        changeGroup("stream", {...tuning, separateSmoothing:false, horizontalSmoothing:tuning.smoothing, verticalSmoothing:tuning.smoothing});
+                        changeGroup("stream", tuning);
                       }}>
                         <option value="" disabled>Apply tuning…</option>
-                        <option value="natural">Natural</option>
-                        <option value="comfort">Stream Comfort</option>
-                        <option value="strong">Strong Leveling</option>
-                        <option value="dan-suzuki">Dan Suzuki (Motion)</option>
-                        <option value="dan-no-motion">Dan Suzuki (No Motion)</option>
+                        {cameraPresets.map(({id,label}) => <option key={id} value={id}>{label}</option>)}
                       </select>
                     </label>
                     <div className="stream-actions">
                       <Button onClick={importSteadyXr} disabled={!!busy} title="Import a steadyXR INI as a new profile">Import steadyXR preset</Button>
                       <Button onClick={() => api.openSteadyTutorial()}>Watch camera tutorial</Button>
                     </div>
-                    <p className="panel-description">Save and reopen Clean Output to apply camera tuning. Framing and reserve preview live.</p>
+                    <p className="panel-description">Save and apply output to update camera tuning. Framing and reserve preview live.</p>
                     <div className="preset-label top">SOURCE EYE</div>
                     <Segmented
                       label="Stream source eye"

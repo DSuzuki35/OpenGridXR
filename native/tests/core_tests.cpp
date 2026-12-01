@@ -144,6 +144,16 @@ int main() {
                          ("OpenGridXR-stream-settings-" + std::to_string(GetCurrentProcessId()) + ".ini");
         { std::ofstream out(ini); out << "[iracing]\nMode=streaming\nMirror=1\n"; }
         auto parsed = og::read_config(ini.wstring(), "iracing");
+        check(parsed.outputWindowMode.empty() && !parsed.outputSteadyFraming &&
+            parsed.outputCrop.right==0 && parsed.outputIdleMode==L"wait", "legacy output defaults preserved");
+        { std::ofstream out(ini); out << "[iracing]\nOutputWindowMode=borderless\nOutputFramingMode=steadyxr\n"
+            "OutputCropRight=32.8\nOutputCropTop=90\nOutputFps=72\nOutputIdleMode=hide\n"
+            "OutputOutsideMode=clone\nOutputCockpitOnly=1\n"; }
+        const auto outputConfig=og::read_config(ini.wstring(),"iracing");
+        check(outputConfig.outputWindowMode==L"borderless" && outputConfig.outputSteadyFraming &&
+            outputConfig.outputCrop.right==32.8 && outputConfig.outputCrop.top==45 && outputConfig.fps==72 &&
+            outputConfig.outputIdleMode==L"hide" && outputConfig.outputOutsideMode==L"clone" && outputConfig.outputCockpitOnly,
+            "native output parses factory framing, 72 FPS, window mode and fallbacks");
         check(!parsed.lmu.cpuCacheAffinity&&!parsed.lmu.cpuUploadReuse&&!parsed.lmu.cpuUploadBatch&&!parsed.lmu.cpuOuterReuse&&!parsed.lmu.outerSsr,"absent LMU settings leave CPU affinity and experiments off");
         { std::ofstream out(ini);out << "[lmu]\nLmuMode=quad\n"; }
         const auto legacyLmu = og::read_config(ini.wstring(),"lmu").lmu;

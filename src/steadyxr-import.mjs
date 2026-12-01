@@ -88,11 +88,12 @@ export function importSteadyXrPreset(text, { game = 'iracing', name = 'steadyXR 
     number(key, fallback * 10, lo * 10, hi * 10, section, integer) / 10;
   const profile = createProfile(game, name), s = profile.stream;
   profile.stream.preserveFullFrame = true;
+  s.framingMode = 'steadyxr';
   s.smoothing = tenth('SmoothingTenths', number('Smoothing', 40, 0, 100), 0, 100);
   s.separateSmoothing = bool('SeparateSmoothing', false);
   s.horizontalSmoothing = tenth('HorizontalSmoothingTenths', s.smoothing, 0, 100);
   s.verticalSmoothing = tenth('VerticalSmoothingTenths', s.smoothing, 0, 100);
-  const crop = tenth('CropTenths', number('Crop', 10, 0, 40), 0, 40);
+  const crop = tenth('CropTenths', number('Crop', 10, 0, 97), 0, 97);
   s.horizonLock = tenth('HorizonTenths', 0, 0, 100);
   s.pitchLock = tenth('PitchTenths', 0, 0, 100);
   s.adaptiveHorizon = bool('AdaptiveHorizon', true);
@@ -107,24 +108,14 @@ export function importSteadyXrPreset(text, { game = 'iracing', name = 'steadyXR 
   imported.push('Smoothing, horizon lock, adaptive horizon, pitch lock and stabilization state.',
     'Selected eye, mirrored borders (limit, softness, stretch) and horizontal/vertical framing.');
 
-  for (const edge of edges) profile.view.crop[edge] = clamp(tenth(`Crop${title(edge)}Tenths`, 0, 0, 45), 0, 40, `Crop ${edge}`);
-  if (Object.values(profile.view.crop).some(value => value > 0))
-    warnings.push('Crop values are imported as input trims. steadyXR trims after stabilization reserve, so framing, available stabilization area and reflected borders can differ. Review the output after importing.');
-  for (const [a,b] of [['left','right'],['top','bottom']]) {
-    const sum = profile.view.crop[a] + profile.view.crop[b];
-    if (sum > 70) {
-      profile.view.crop[a] *= 70 / sum;
-      profile.view.crop[b] = 70 - profile.view.crop[a];
-      warnings.push(`Crop ${a}/${b} reduced proportionally to retain at least 30% of the image.`);
-    }
-  }
+  s.crop = Object.fromEntries(edges.map(edge => [edge, tenth(`Crop${title(edge)}Tenths`, 0, 0, 45)]));
   const eyeNames = ['LeftEye', 'RightEye'];
   const reserves = eyeNames.map(eye => {
     const section = `${eye}Reserve`.toLowerCase();
     const enabled = bool('Enabled', false, section);
     return Object.fromEntries(edges.map(edge => {
-      // steadyXR rounds the fallback half-crop to tenths before reading per-eye controls.
-      const stored = tenth(`${title(edge)}Tenths`, Math.round(crop * 5) / 10, 0, 35, section);
+      // steadyXR clamps the fallback half-crop to 35%, then rounds to tenths.
+      const stored = tenth(`${title(edge)}Tenths`, Math.round(Math.min(crop / 2, 35) * 10) / 10, 0, 35, section);
       return [edge, enabled ? stored : crop / 2];
     }));
   });
@@ -139,13 +130,14 @@ export function importSteadyXrPreset(text, { game = 'iracing', name = 'steadyXR 
     warnings.push('Render Symmetric is an editing preference; unequal stored extra areas preserved with symmetry disabled.');
   if (JSON.stringify(reserves[0]) !== JSON.stringify(reserves[1]) || (renderEnabled && JSON.stringify(expansions[0]) !== JSON.stringify(expansions[1])))
     warnings.push(`Only the ${s.eye ? 'right' : 'left'} eye reserve and extra area were imported; the other eye configuration is not retained.`);
-  imported.push('Crop values and selected-eye stabilization reserve.', 'Selected-eye Render extra area (zero when Render is disabled).');
+  imported.push('Post-reserve stream crop and selected-eye stabilization reserve. Headset crop is unchanged.', 'Selected-eye Render extra area (zero when Render is disabled).');
 
   s.width = clamp(number('OutputWidth', 3840, 320, 7680), 640, 7680, 'OutputWidth');
   s.height = clamp(number('OutputHeight', 2160, 180, 4320), 360, 4320, 'OutputHeight');
   s.fps = number('FPS', 60, 30, 90);
-  if (![30,60,90].includes(s.fps)) { warnings.push(`FPS ${s.fps} converted to 60, matching steadyXR's fallback.`); s.fps = 60; }
+  if (![30,60,72,90].includes(s.fps)) { warnings.push(`FPS ${s.fps} converted to 60, matching steadyXR's fallback.`); s.fps = 60; }
   s.fullscreen = bool('AutoFullscreen', true);
+  s.windowMode = bool('BorderlessOutput', false) ? 'borderless' : s.fullscreen ? 'fullscreen' : 'windowed';
   let aspect = number('AspectNumerator', 16, 1, 10000) / number('AspectDenominator', 9, 1, 10000);
   if (aspect < .25 || aspect > 4) { warnings.push('Invalid source aspect ratio reset to 16:9, matching steadyXR.'); aspect = 16 / 9; }
   if (Math.abs(aspect - s.width / s.height) > 1e-6)
