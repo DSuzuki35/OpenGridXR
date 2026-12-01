@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Improved Ascher Artura materials and matched its red/blue controls to the physical wheel. Added native animation of both 12-position rotaries and their set screws, using the Artura's default USB button mapping without requiring a steering-axis assignment.
+- Adapted the dark rubber/plastic reflection findings to GSI Artemis and X29+, with smooth material transitions that preserve metal, glass, lettering and live display/LED output. Legacy GSI meshes retain their existing diffuse materials.
+- Hardened Artura input reconnection, single-writer handover and duplicate-device handling. Transparent or budget-paused Artura overlays do not keep the dial-only input service running; both eyes use one angle snapshot and material tangents rotate with the knobs.
+
+Thanks to **Rak3tenmann** for [PR #3](https://github.com/DSuzuki35/OpenGridXR/pull/3), [PR #4](https://github.com/DSuzuki35/OpenGridXR/pull/4) and [PR #5](https://github.com/DSuzuki35/OpenGridXR/pull/5), including the Artura material and VR performance findings. PR #5 includes the earlier color changes from #3. Thanks also to **Martin Ascher** for the source model and **Gomez Sim Industries** for the GSI models. [Material details and measurement limits](docs/ascher-artura-materials.md)
+
 ## 1.3.1
 
 - Added SteadyXR 1.1.0 camera presets, including the original Motion and No Motion factory framing, and **Dan Suzuki Motion On** from Dan's current 4K/72 FPS setup with independent horizontal and vertical smoothing.

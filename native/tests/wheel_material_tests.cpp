@@ -19,7 +19,8 @@ struct Fixtures {
     fs::path directory=fs::temp_directory_path()/("opengrid-material-"+std::to_string(GetCurrentProcessId()));
     Fixtures() { check(fs::create_directory(directory),"create private fixture directory"); }
     ~Fixtures() { std::error_code ignored; fs::remove_all(directory,ignored); }
-    fs::path write(const char* name,uint32_t version,uint8_t alpha,Pixel surface,float group=0) {
+    fs::path write(const char* name,uint32_t version,uint8_t alpha,Pixel surface,float group=0,
+                   Pixel bodyAlbedo=Pixel{105,110,115,255}) {
         fs::path path=directory/name;
         std::ofstream out(path,std::ios::binary);
         const char magic[8]={'A','G','M','E','S','H','1',0};
@@ -31,7 +32,8 @@ struct Fixtures {
             bytes(vertex);
         }
         const uint32_t indices[]{0,1,2,1,3,2};
-        const Pixel albedo=group ? Pixel{255,255,255,alpha} : Pixel{105,110,115,alpha};
+        Pixel albedo=group ? Pixel{255,255,255,alpha} : bodyAlbedo;
+        albedo[3]=alpha;
         bytes(indices);
         if(version==7)for(unsigned i=0;i<4;++i){const float t[]{1,0,0,1};bytes(t);}
         bytes(albedo);
@@ -104,9 +106,13 @@ int main() {
               SUCCEEDED(dev->CreateRenderTargetView(target.get(),nullptr,view.put())),"create output");
         desc.BindFlags=0;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check(SUCCEEDED(dev->CreateTexture2D(&desc,nullptr,staging.put())),"create readback");
-        auto render=[&](const fs::path& path,float eyeX,float eyeY=0,float wheelRoll=0,int redLed=-1) {
+        unsigned previousKind=7;
+        auto render=[&](const fs::path& path,float eyeX,float eyeY=0,float wheelRoll=0,int redLed=-1,unsigned kind=7) {
+            // The immutable asset cache keys by path. Reload when testing the
+            // same bytes under a different model's material policy.
+            if(kind!=previousKind) {renderer.forgetModel(0);previousKind=kind;}
             const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(4);
-            while(!renderer.selectModel(dev.get(),0,path.wstring(),7,7)) {
+            while(!renderer.selectModel(dev.get(),0,path.wstring(),kind,kind)) {
                 check(!renderer.failed(0) && std::chrono::steady_clock::now()<deadline,"load fixture");
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
@@ -145,8 +151,61 @@ int main() {
         check(black[3]==255 && black[0]>0 && black[0]+10<unlit[0] && black[0]<145,
               "a live black LED leaves a dim opaque substrate on printed white ink");
         check(red[0]>black[0]+60 && red[1]==black[1] && red[2]==black[2],"live red follows the selected cap channel");
+
+        const Pixel darkAlbedo{5,5,5,255},gripSurface{128,128,150,0};
+        const auto gripFile=fixtures.write("dark-grip.agm",7,255,gripSurface,0,darkAlbedo);
+        auto profile=[&](const fs::path& path,unsigned kind,float eyeX=.58f,float eyeY=-.375f) {
+            return render(path,eyeX,eyeY,0,-1,kind);
+        };
+        const auto ordinaryGrip=profile(gripFile,0);
+        for(unsigned kind:{7u,8u}) {
+            const auto grip=profile(gripFile,kind);
+            check(grip[3]==255,"GSI matte response preserves opaque coverage");
+            for(unsigned c=0;c<3;++c)
+                check(grip[c]+4<ordinaryGrip[c],"GSI dark rough dielectric reduces off-axis glare");
+            check(std::abs(int(grip[0])-int(grip[2]))<=2,
+                  "neutral GSI grip does not acquire a blue reflection tint");
+        }
+        check(profile(gripFile,0)==ordinaryGrip,"switching away from GSI clears its material response");
+
+        const auto metalFile=fixtures.write("dark-metal.agm",7,255,{128,128,150,255},0,darkAlbedo);
+        const auto glassFile=fixtures.write("dark-glass.agm",7,255,{128,128,13,0},0,darkAlbedo);
+        const auto brightFile=fixtures.write("bright-print.agm",7,255,gripSurface,0,{160,160,160,255});
+        const auto faceFile=fixtures.write("source-face.agm",7,255,{128,128,105,78},0,darkAlbedo);
+        const auto oldMaterial=fixtures.write("old-dark-material.agm",6,255,gripSurface,0,darkAlbedo);
+        const auto oldDiffuse=fixtures.write("old-dark-diffuse.agm",5,255,{},0,darkAlbedo);
+        for(const auto& file:{metalFile,glassFile,brightFile,faceFile,oldMaterial,oldDiffuse}) {
+            const auto ordinary=profile(file,0);
+            for(unsigned kind:{7u,8u})
+                check(!different(ordinary,profile(file,kind)),
+                      "GSI policy preserves metals, glass, printing, source face and legacy formats");
+        }
+
+        // Adjacent encoded texels can straddle these values after filtering.
+        // Check the blend ends, its middle and the former hard thresholds;
+        // allow six sRGB levels for legitimate slope and 8-bit quantization.
+        unsigned sweepId=0;
+        auto adjacent=[&](unsigned channel,unsigned first) {
+            Pixel samples[2];
+            for(unsigned side=0;side<2;++side) {
+                Pixel albedo=darkAlbedo,surface=gripSurface;
+                const auto value=static_cast<uint8_t>(first+side);
+                if(channel==0) albedo={value,value,value,255};
+                else surface[channel]=value;
+                const auto name="blend-"+std::to_string(sweepId++)+".agm";
+                samples[side]=profile(fixtures.write(name.c_str(),7,255,surface,0,albedo),7);
+            }
+            for(unsigned c=0;c<3;++c)
+                check(std::abs(int(samples[0][c])-int(samples[1][c]))<=6,
+                      "adjacent GSI material texels have no abrupt shading contour");
+        };
+        for(unsigned value:{32u,41u,48u}) adjacent(0,value); // sRGB albedo: linear .015 to .03
+        for(unsigned value:{114u,127u,140u}) adjacent(2,value); // roughness: .45 to .55
+        for(unsigned value:{4u,15u,25u}) adjacent(3,value); // metalness: .02 to .10
+        for(unsigned value:{203u,216u,229u}) adjacent(2,value); // rough rubber: .80 to .90
+
         check(render(legacyFile,0)==legacy,"switching back to v5 clears material state");
-        std::cout<<"PASS: WARP material shading, zero-AO coverage, legacy fallback and payload validation.\n";
+        std::cout<<"PASS: WARP material shading, selective smooth GSI response, zero-AO coverage, legacy fallback and payload validation.\n";
         return 0;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }

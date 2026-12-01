@@ -3,6 +3,7 @@
 #include "wheel_resources.hpp"
 #include "driver_fit.h"
 #include "wheel_ultralink.hpp"
+#include "../include/artura_dials.hpp"
 #include <array>
 #include <cstdint>
 #include <future>
@@ -36,8 +37,9 @@ struct MeshEyeParameters {
     float target[4]{}; // full width/height, quarter width/height.
     float probeUv[4]{}; // scale.xy and offset.zw from model XY to probe UV.
     float lightRotation[4]{0,0,0,1}; // rotating wheel into its neutral cockpit lighting frame
+    float dialAngles[4]{}; // left/right radians; z enables reviewed Artura CAD spans
 };
-static_assert(sizeof(MeshEyeParameters)==240);
+static_assert(sizeof(MeshEyeParameters)==256);
 struct MeshLightsParameters {
     float colors[kModelLightCount][4]{};
     float centers[kRingCount][4]{};
@@ -86,6 +88,9 @@ public:
 };
 
 struct MeshAsset {
+    bool arturaMaterials{};
+    bool gsiMaterials{};
+    bool arturaDials{};
     Com<ID3D11Buffer> vertices,indices,tangents;
     Com<ID3D11Texture2D> atlas,material;
     Com<ID3D11ShaderResourceView> atlasView,materialView;
@@ -115,6 +120,7 @@ class MeshRenderer {
     MeshLightsParameters lights{};
     WheelMeshCache<MeshAsset> models;
     MeshAsset* active{};
+    og::artura::Reader dialInput;
     WheelMeshCache<DriverAsset> drivers;
     DriverAsset* driver{};
     bool fitLimitedState{};

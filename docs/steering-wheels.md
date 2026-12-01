@@ -19,11 +19,13 @@ In **Spatial overlays**, add a source and choose **3D wheel**. Select a bundled 
 | GSI Artemis | 289 mm | Yes |
 | GSI X29+ | 291 mm | — |
 
-The Ascher Artura model was provided by Martin Ascher. It includes the supplied muted materials and shaft offset, a fitted SimHub display, 21 shift lights and 14 illuminated button symbols. Light colors follow SimHub’s Artura Ultimate device output.
+The Ascher Artura model was provided by Martin Ascher. It has satin black metal, matte grips, red/blue controls, a fitted SimHub display, 21 shift lights and 14 illuminated button symbols. Light colors follow SimHub’s Artura Ultimate device output. Its two large rotaries follow a connected **Ascher Racing Artura ULTIMATE** using the default absolute-position button mapping. Turn each dial once to establish its position; no steering-axis assignment is needed. Remapped or encoder-only button modes are not supported. [Dial setup](artura-dials.md) · [Materials and credits](ascher-artura-materials.md)
 
 All eight built-in wheels can show an optional **Driver (experimental)** with gloved hands, themed sleeves and optional torso/legs. Artemis and X29+ have individually fitted grip poses. Anatomy and regripping are still approximate; custom imports are not supported. [Driver setup and preview](driver-test.md)
 
 Artemis and X29+ use the supplied GSI realtime meshes with around 150,000 triangles each. The native renderer retains rubber and metal roughness, surface normals and view-dependent reflections in the existing drawing pass. Filtered texture levels keep fine details stable as the wheel moves. The Artemis display uses a separate live dashboard surface. X29+ LEDs use an experimental virtual profile; its physical firmware mapping has not been verified.
+
+Dark rough grips and plastic on Artemis/X29+ use subtler, neutral reflections based on Rak3tenmann's Artura findings. Smooth blending avoids hard boundaries across their material textures. Metals, glass and printed controls keep their existing shading; the older GSI models keep their diffuse materials. This adds shader arithmetic, but no additional textures, draw passes or scene captures.
 
 In 1.3.0-beta.1, the three main encoders use the more detailed source mesh. Front panels, knobs and printed controls retain their original texture detail; the remaining material textures are enlarged where useful.
 

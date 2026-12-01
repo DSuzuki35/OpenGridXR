@@ -1,0 +1,183 @@
+{
+  "description": "Material classes based on owner photo and confirmed physical materials; visual starting values, not measured optical constants.",
+  "classes": {
+    "anodizedColor": {
+      "roughness": 0.34,
+      "metalness": 0.78
+    },
+    "satinBlackAluminium": {
+      "roughness": 0.48,
+      "metalness": 0.72
+    },
+    "blackPlastic": {
+      "roughness": 0.64,
+      "metalness": 0
+    },
+    "rubber": {
+      "roughness": 0.92,
+      "metalness": 0
+    },
+    "steel": {
+      "roughness": 0.42,
+      "metalness": 0.95
+    },
+    "blackGlass": {
+      "roughness": 0.2,
+      "metalness": 0.03
+    },
+    "lettering": {
+      "roughness": 0.75,
+      "metalness": 0
+    }
+  },
+  "bodyAssignments": [
+    {
+      "body": "Körper6",
+      "first_triangle": 288,
+      "triangles": 11896,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper7",
+      "first_triangle": 12184,
+      "triangles": 25724,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper8",
+      "first_triangle": 37908,
+      "triangles": 14070,
+      "kind": "rubber"
+    },
+    {
+      "body": "Körper9",
+      "first_triangle": 51978,
+      "triangles": 12762,
+      "kind": "rubber"
+    },
+    {
+      "body": "Körper17",
+      "first_triangle": 92444,
+      "triangles": 3190,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper41",
+      "first_triangle": 100462,
+      "triangles": 2012,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper51",
+      "first_triangle": 107472,
+      "triangles": 2012,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper53",
+      "first_triangle": 109608,
+      "triangles": 4074,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper54",
+      "first_triangle": 113682,
+      "triangles": 658,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper56",
+      "first_triangle": 114604,
+      "triangles": 512,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper59",
+      "first_triangle": 115644,
+      "triangles": 658,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper61",
+      "first_triangle": 116566,
+      "triangles": 236,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper62",
+      "first_triangle": 116802,
+      "triangles": 424,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper67",
+      "first_triangle": 118354,
+      "triangles": 4426,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper68",
+      "first_triangle": 122780,
+      "triangles": 412,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper75",
+      "first_triangle": 124644,
+      "triangles": 4074,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper76",
+      "first_triangle": 128718,
+      "triangles": 658,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper78",
+      "first_triangle": 129640,
+      "triangles": 236,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper79",
+      "first_triangle": 129876,
+      "triangles": 424,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper82",
+      "first_triangle": 130900,
+      "triangles": 658,
+      "kind": "satinBlackAluminium"
+    },
+    {
+      "body": "Körper210",
+      "first_triangle": 185274,
+      "triangles": 1036,
+      "kind": "satinBlackAluminium"
+    }
+  ],
+  "blackColors": {
+    "rubber": [
+      12,
+      12,
+      12
+    ],
+    "blackGlass": [
+      10,
+      10,
+      10
+    ],
+    "satinBlackAluminium": [
+      24,
+      24,
+      24
+    ],
+    "blackPlastic": [
+      14,
+      14,
+      14
+    ]
+  }
+}

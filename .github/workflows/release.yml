@@ -32,7 +32,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build native/build --config Release --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --test-dir native/build -C Release --output-on-failure -R "^native-(wheel-projection|core|telemetry|control|input|helmet-math|stream-helmet|inactive-paths|swapchain-wait|output-framing|lmu|layer-registry|color-control|color-cli|desktop-interaction|overlay-protocol|internal-ui)"
+          ctest --test-dir native/build -C Release --output-on-failure -R "^native-(wheel-projection|wheel-material|artura-dials|artura-render|core|telemetry|control|input|helmet-math|stream-helmet|inactive-paths|swapchain-wait|output-framing|lmu|layer-registry|color-control|color-cli|desktop-interaction|overlay-protocol|internal-ui)"
           exit $LASTEXITCODE
       - run: npm run package:installer
       - name: Check packaged module settings and helmet visor states

@@ -40,6 +40,7 @@ cbuffer Parameters : register(b0) {
     float4 eyeLocal; float4 aperture; float4 fov; float4 rectangle;
     float4 depth; float4 model; float4 clipping;
     float4 effects; float4 body; float4 target; float4 probeUv; float4 lightRotation;
+    float4 dialAngles;
 };
 cbuffer Lights : register(b1) {
     float4 lightColors[96]; float4 ringCenters[17]; float4 lightOptions;
@@ -80,8 +81,27 @@ struct Varying { float4 position : SV_Position; SHADING_FREQUENCY float2 uv : TE
                  float3 driverPosition : TEXCOORD6; float3 driverView : TEXCOORD7;
 #endif
 };
-Varying vs(Input input) {
+Varying vs(Input input, uint vertexId : SV_VertexID) {
     Varying o;
+    // Source CAD bodies: Körper45/46 set screws and Körper47/48 large knobs.
+    // The index batches may change, but original vertex IDs remain stable.
+    if(dialAngles.z>.5) {
+        bool left=(vertexId>=308298 && vertexId<308736) || (vertexId>=309174 && vertexId<312510);
+        bool right=(vertexId>=308736 && vertexId<309174) || (vertexId>=312510 && vertexId<315846);
+        if(left || right) {
+            float angle=left?dialAngles.x:dialAngles.y;
+            float2 pivot=(float2(left?-23:23,-37)-float2(0,-1.163336))/299.961552;
+            float s,c;sincos(angle,s,c);
+            float2 q=input.position.xy-pivot;
+            input.position.xy=pivot+float2(c*q.x-s*q.y,s*q.x+c*q.y);
+            float2 n=input.normal.xy;
+            input.normal.xy=float2(c*n.x-s*n.y,s*n.x+c*n.y);
+#ifdef TANGENT_FRAME
+            float2 t=input.tangent.xy;
+            input.tangent.xy=float2(c*t.x-s*t.y,s*t.x+c*t.y);
+#endif
+        }
+    }
     float3 p=input.position*model.x;
     float w=eyeLocal.z-p.z;
     float2 plane=eyeLocal.z*p.xy-eyeLocal.xy*p.z;
@@ -130,7 +150,7 @@ Varying skinVS(SkinInput input) {
     v.position=lerp(shoulder,grip,input.followGrip)/model.x;
     v.normal=n; // illumination is stationary in the driver's neutral frame
     v.uv=input.uv; v.lightGroup=input.part;
-    Varying o=vs(v);
+    Varying o=vs(v,0); // driver vertices never belong to Artura CAD dial spans
     o.driverPosition=p*model.x;
     float3 localEye=eyeLocal.xyz-float3(mount[0].w,mount[1].w,mount[2].w);
     float3 neutralEye=localEye.x*mount[0].xyz+localEye.y*mount[1].xyz+localEye.z*mount[2].xyz;
@@ -205,7 +225,7 @@ float3 materialNormal(float2 encoded,float3 geometric) {
 }
 float3 materialColor(float3 albedo,float ao,float4 surface,Varying input) {
     float3 n=normalize(input.normal);
-    if(lightOptions.y>=8) {
+    if(((uint)lightOptions.y & 8u)!=0) {
         float3 t=normalize(input.tangent.xyz-n*dot(n,input.tangent.xyz));
         float3 b=cross(n,t)*input.tangent.w;
         float2 xy=surface.rg*2-1;
@@ -220,9 +240,20 @@ float3 materialColor(float3 albedo,float ao,float4 surface,Varying input) {
     v+=2*cross(lightRotation.xyz,cross(lightRotation.xyz,v)+lightRotation.w*v);
     float rough=clamp(surface.b,.12,.95),metal=saturate(surface.a);
     float3 f0=lerp(.04.xxx,albedo,metal);
+    // PR #5's visually fitted neutral rubber/plastic response. Keep the
+    // owner-approved Artura palette; blend on textured GSI surfaces to avoid
+    // contours at material and mip boundaries. Metals/glass/printing stay intact.
+    bool gsiMatte=lightOptions.y>=32;
+    float dark=max(albedo.r,max(albedo.g,albedo.b));
+    float matteWeight=gsiMatte ? (1-smoothstep(.015,.03,dark))*smoothstep(.45,.55,rough)*(1-smoothstep(.02,.10,metal))
+        : (lightOptions.y>=16 && metal<.1 && rough>.5 && dark<.03 ? 1:0);
+    float rubber=gsiMatte?smoothstep(.80,.90,rough):(rough>.85?1:0);
+    float matteReflectance=lerp(.004,.002,rubber);
+    f0=lerp(f0,matteReflectance.xxx,matteWeight);
     float3 reflected=reflect(-v,n);
     float nv=saturate(dot(n,v));
-    float3 fresnel=f0+(max((1-rough).xxx,f0)-f0)*pow(1-nv,5);
+    float3 grazing=lerp(max((1-rough).xxx,f0),lerp(.015,.006,rubber).xxx,matteWeight);
+    float3 fresnel=f0+(grazing-f0)*pow(1-nv,5);
     // Broad neutral cockpit reflections, evaluated analytically. The original
     // material maps control the lobe width; no environment capture/readback.
     // A dark cockpit with broad light openings, rather than an illuminated
@@ -237,7 +268,7 @@ float3 materialColor(float3 albedo,float ao,float4 surface,Varying input) {
     float3 color=albedo*(1-metal)*diffuse*ao+fresnel*environment*lerp(ao,1,.2);
     // Soft cockpit bounce uses normal-incidence reflectance, never a grazing
     // Fresnel floor; dark rubber stays legible without outlining every edge.
-    color+=f0*float3(.23,.26,.30)*lerp(ao,1,.15);
+    color+=f0*lerp(float3(.23,.26,.30),.26.xxx,matteWeight)*lerp(ao,1,.15);
     return color;
 }
 #endif
@@ -248,7 +279,7 @@ float4 shaded(Varying input,out float3 emission) {
     float4 rgba=atlas.Sample(linearSampler,driverTextureUv(input));
 #else
     float4 rgba=atlas.Sample(linearSampler,input.uv);
-    bool pbr=lightOptions.y>=4;
+    bool pbr=((uint)lightOptions.y & 12u)!=0;
     float ao=rgba.a;
     if(pbr) rgba.a=1;
 #endif
@@ -468,6 +499,9 @@ bool MeshTargets::prepare(ID3D11Device* device,uint32_t w,uint32_t h,bool bloom,
 }
 
 bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kind) noexcept {
+    arturaMaterials=false;
+    gsiMaterials=false;
+    arturaDials=false;
     if(!device || !path) return false;
     try {
         // Keep reading this immutable file if the desktop app atomically installs
@@ -484,6 +518,9 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         auto bytes=_ftelli64(file);
         if(bytes<32 || bytes>128*1024*1024 || _fseeki64(file,0,SEEK_SET)!=0) return false;
         Header h{}; if(std::fread(&h,1,sizeof(h),file)!=sizeof(h)) return false;
+        arturaMaterials=kind==6 && h.version==7 && h.vertices==564102 && h.indices==564102;
+        gsiMaterials=(kind==7 || kind==8) && h.version==7;
+        arturaDials=kind==6 && (h.version==5 || h.version==7) && h.vertices==564102 && h.indices==564102;
         if(std::memcmp(h.magic,"AGMESH1\0",8) || h.version<1 || h.version>7 || h.reserved ||
            !h.vertices || h.vertices>1000000 || !h.indices || h.indices>3000000 || h.indices%3 ||
            !h.width || !h.height || h.width>4096 || h.height>4096) return false;
@@ -730,7 +767,9 @@ void MeshRenderer::setLights(bool enabled,const ModelLightsFrame& frame,uint64_t
     lightsNeedUpload=true;
     coloredLights=false;
     lights.options[0]=enabled?1.0f:0.0f;
-    lights.options[1]=(frame.ring_rotation<=3?float(frame.ring_rotation):0)+(active && active->materialView?(active->tangents?8.f:4.f):0.f);
+    // Bits 0-1: ring rotation; 4/8: material format; 16: Artura, 32: GSI matte response.
+    // Adding 16 also preserves the modulo-four phase of the legacy ring path.
+    lights.options[1]=(frame.ring_rotation<=3?float(frame.ring_rotation):0)+(active && active->materialView?(active->tangents?8.f:4.f):0.f)+(active && active->arturaMaterials?16.f:0.f)+(active && active->gsiMaterials?32.f:0.f);
     std::memset(lights.colors,0,sizeof(lights.colors));
     if(!enabled || frame.count!=kModelLightCount || frame.ring_rotation>3 || !frame.sampled_tick_ms ||
        frame.sampled_tick_ms>now || now-frame.sampled_tick_ms>1000) return;
@@ -830,6 +869,12 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
         samples=1; // A quality allocation failure must not hide an otherwise renderable wheel.
     }
     MeshEyeParameters p=input;p.target[0]=float(td.Width);p.target[1]=float(td.Height);
+    // Never carry Artura state into another model. Snapshot once for both eyes.
+    std::fill_n(p.dialAngles,4,0.f);
+    if(active->arturaDials) {
+        if(eye==0)dialInput.update();
+        std::copy_n(dialInput.angles,4,p.dialAngles);
+    }
     p.target[2]=float((td.Width+3)/4);p.target[3]=float((td.Height+3)/4);
     p.eyeLocal[3]=0;
     if(sceneProbe && std::isfinite(ambientLight) && ambientLight>0) {

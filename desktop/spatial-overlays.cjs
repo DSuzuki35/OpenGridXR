@@ -315,7 +315,12 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
       const sessions = needsSessions ? await getSessions() : [];
       if (closed || expectedGeneration !== generation) return;
       const steeringProfile = require('./steering-selection.cjs').steeringProfile(document, sessions);
-      if (onSteeringSettings) await onSteeringSettings(steeringProfile?.spatialOverlays.steeringInput, !!steeringProfile);
+      const arturaDials=profiles.some(p=>{
+        if(!p?.spatialOverlays?.enabled || !sessions.some(s=>s.game===p.game && s.active && s.engineLoaded))return false;
+        const rates=effectiveOverlayRates(p.spatialOverlays);
+        return p.spatialOverlays.items.some((o,slot)=>rates[slot]>0 && o.kind==='url' && o.wheelModel==='ascher-artura');
+      });
+      if (onSteeringSettings) await onSteeringSettings(steeringProfile?.spatialOverlays.steeringInput, !!steeringProfile, arturaDials);
       if (closed || expectedGeneration !== generation) return;
       for (const game of ["iracing", "lmu"]) {
         if (closed) return;
