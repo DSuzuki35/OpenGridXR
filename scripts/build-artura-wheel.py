@@ -1,6 +1,6 @@
 """Retag supplied Artura CAD surfaces for the live display and SimHub output.
 
-Uses only Python's standard library. The reviewed source ZIP contains the exact
+Uses Python's standard library and the project's Node material exporter. The reviewed source ZIP contains the exact
 supplied muted prototype; all original positions and normals stay unchanged.
 Six control bodies receive separate diffuse colors in unused atlas tiles.
 CAD body/triangle ranges and physical LED order are recorded alongside
@@ -105,3 +105,6 @@ def build():
 
 if __name__ == "__main__":
     build()
+    # Export material/tangent data using Node, already required by this project.
+    import subprocess
+    subprocess.run(["node", str(ROOT / "scripts" / "build-artura-materials.cjs")], check=True)

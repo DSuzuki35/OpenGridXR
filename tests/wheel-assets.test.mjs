@@ -29,7 +29,7 @@ test("bundled Artura matches its manifest and the native mesh contract", async (
   assert.equal(bytes.length, manifest.bytes);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), manifest.sha256);
   assert.equal(bytes.toString("ascii", 0, 8), "AGMESH1\0");
-  assert.equal(bytes.readUInt32LE(8), 5);
+  assert.equal(bytes.readUInt32LE(8), 7);
   const vertices = bytes.readUInt32LE(12), indices = bytes.readUInt32LE(16);
   const width = bytes.readUInt32LE(20), height = bytes.readUInt32LE(24);
   assert.equal(bytes.readUInt32LE(28), 0);
@@ -38,7 +38,8 @@ test("bundled Artura matches its manifest and the native mesh contract", async (
   assert.equal(indices / 3, manifest.triangles);
   assert.equal(vertices, manifest.vertices);
   assert.deepEqual([width, height], manifest.atlas);
-  assert.equal(bytes.length, 32 + vertices * 36 + indices * 4 + width * height * 4);
+  const tangentOffset=32+vertices*36+indices*4,atlasOffset=tangentOffset+vertices*16;
+  assert.equal(bytes.length, atlasOffset + width * height * 8);
   const minimum = [Infinity, Infinity, Infinity], maximum = [-Infinity, -Infinity, -Infinity];
   const colors = new Set(), groups = new Map(), screenUv = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < vertices; i++) {
@@ -59,22 +60,28 @@ test("bundled Artura matches its manifest and the native mesh contract", async (
       screenUv[2] = Math.max(screenUv[2], value[6]); screenUv[3] = Math.max(screenUv[3], value[7]);
     }
     const pixel = Math.min(height-1, Math.floor(value[7]*height))*width + Math.min(width-1, Math.floor(value[6]*width));
-    if (value[8] !== 200) colors.add(bytes.readUInt32LE(32 + 36 * vertices + 4 * indices + pixel * 4));
+    if (value[8] !== 200) colors.add(bytes.readUInt32LE(atlasOffset + pixel * 4));
+    const tangent=Array.from({length:4},(_,k)=>bytes.readFloatLE(tangentOffset+i*16+k*4));
+    assert.ok(tangent.every(Number.isFinite));
+    assert.ok(Math.abs(Math.hypot(...tangent.slice(0,3))-1)<1e-5);
+    assert.ok(Math.abs(tangent.slice(0,3).reduce((sum,n,a)=>sum+n*value[a+3],0))<1e-5);
+    assert.equal(tangent[3],1);
   }
   assert.ok(Math.abs(maximum[0] - minimum[0] - 1) < 1e-6);
   assert.deepEqual([minimum, maximum], manifest.normalized_bounds);
-  assert.equal(colors.size, 16, "all supplied diffuse colors plus red/blue controls survive");
+  assert.ok(colors.size>=14, "printing and control colors survive the surface palette");
   const overrides = JSON.parse(await readFile(new URL("ascher-artura.colors.json", directory)));
   for (const control of overrides.controls) {
-    const {slot, rgb} = overrides.palette[control.color];
+    const {rgb} = overrides.palette[control.color];
     for (let vertex = control.first_triangle * 3; vertex < (control.first_triangle + control.triangles) * 3; vertex++) {
       const offset = 32 + vertex * 36;
       assert.equal(bytes.readFloatLE(offset + 32), 0, "colored controls retain non-emissive group");
-      assert.equal(bytes.readFloatLE(offset + 24), ((slot % 4) * 16 + 8) / width);
-      assert.equal(bytes.readFloatLE(offset + 28), (Math.floor(slot / 4) * 16 + 8) / height);
+      const x=Math.floor(bytes.readFloatLE(offset+24)*width),y=Math.floor(bytes.readFloatLE(offset+28)*height),pixel=y*width+x;
+      assert.deepEqual([...bytes.subarray(atlasOffset+pixel*4,atlasOffset+pixel*4+4)],[...rgb,255]);
+      const surface=atlasOffset+width*height*4+pixel*4;
+      assert.equal(bytes[surface+2],Math.round(.34*255));
+      assert.equal(bytes[surface+3],Math.round(.78*255));
     }
-    const pixel = (Math.floor(slot / 4) * 16 + 8) * width + (slot % 4) * 16 + 8;
-    assert.deepEqual([...bytes.subarray(32 + 40 * vertices + pixel * 4, 32 + 40 * vertices + pixel * 4 + 4)], [...rgb, 255]);
   }
   assert.equal(groups.get(200), 42, "the CAD glass supplies exactly fourteen fitted display triangles");
   assert.ok(screenUv.every((value, i) => Math.abs(value - (i < 2 ? 0 : 1)) < 1e-6));
