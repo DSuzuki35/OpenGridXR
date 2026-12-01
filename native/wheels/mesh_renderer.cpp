@@ -816,7 +816,7 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
                           ID3D11ShaderResourceView* sceneProbe,float ambientLight) noexcept {
     if(!ready() || !device || !context || !target || !output || eye>1 || (input.clip[2]>.5f && !depth)) return false;
     D3D11_TEXTURE2D_DESC td{}; target->GetDesc(&td);
-    if(!td.Width || !td.Height || td.Width>2048 || td.Height>2048 || td.ArraySize!=1 || td.SampleDesc.Count!=1) return false;
+    if(!td.Width || !td.Height || td.Width>4096 || td.Height>4096 || td.ArraySize!=1 || td.SampleDesc.Count!=1) return false;
     bool bloom=active->taggedLights && (input.effects[0]>0 || input.effects[3]>0) && input.effects[1]>0 && input.effects[2]>0 && lights.options[0]>.5f && coloredLights;
     // Keep at most one set for detailed 2048px wheels, older driver overlays,
     // and ordinary wheels, even if several slots use the same size class.
@@ -824,8 +824,9 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
     try {selectedTargets=&targetCache.select(driver!=nullptr,td.Width,td.Height);}catch(...) {return false;}
     auto& cache=*selectedTargets;
     constexpr bool masks=false;
-    if(!cache.prepare(device,td.Width,td.Height,bloom,masks,samples)) {
-        if(samples==1 || !cache.prepare(device,td.Width,td.Height,bloom,masks,1)) return false;
+    const auto requestedSamples=og::wheel_render_samples(std::max(td.Width,td.Height),samples);
+    if(!cache.prepare(device,td.Width,td.Height,bloom,masks,requestedSamples)) {
+        if(requestedSamples==1 || !cache.prepare(device,td.Width,td.Height,bloom,masks,1)) return false;
         samples=1; // A quality allocation failure must not hide an otherwise renderable wheel.
     }
     MeshEyeParameters p=input;p.target[0]=float(td.Width);p.target[1]=float(td.Height);

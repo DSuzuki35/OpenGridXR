@@ -1,13 +1,15 @@
 # Changelog
 
-## 1.3.0
+## 1.3.1
 
 - Added SteadyXR 1.1.0 camera presets, including the original Motion and No Motion factory framing, and **Dan Suzuki Motion On** from Dan's current 4K/72 FPS setup with independent horizontal and vertical smoothing.
 - Added output-only crop, fullscreen/windowed/borderless modes and **Apply output** for updating an open Clean Output window. Windowed output uses the configured resolution as its client size.
 - Improved output monitor reconnection and retained the last monitor-clone frame for brief capture interruptions. Added automatic hide/show while waiting for XR frames.
 - Fixed brief VR overlay disappearance during shared-buffer contention and temporary stereo wheel image waits.
 
-Build and sign this version on the signing PC. Update the runtime layer with the sims closed before testing the VR changes.
+- Increased the combined wheel/driver view to 4096 pixels per eye, reducing the wheel detail loss when hands and arms expand the visible area. Uses single-sample rendering at 4K to bound intermediate memory; wheel-only views retain their existing MSAA. Very wide body views can still reduce apparent wheel detail.
+
+Includes the Artemis, X29+, UltraLink and driver improvements from 1.3.0-beta.1. The driver remains highly experimental. Update the runtime layer with the sims closed after installing.
 
 ## 1.3.0-beta.1
 

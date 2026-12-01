@@ -313,6 +313,20 @@ int wmain(int argc,wchar_t** argv) {
         };
         loaded([&]{return pose(0,0,0,false,false);});
         const auto arms=draw(0),right=draw(1);
+        {
+            D3D11_TEXTURE2D_DESC hi{};hi.Width=hi.Height=4096;
+            hi.MipLevels=hi.ArraySize=hi.SampleDesc.Count=1;
+            hi.Format=DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;hi.BindFlags=D3D11_BIND_RENDER_TARGET;
+            Com<ID3D11Texture2D> texture;Com<ID3D11RenderTargetView> output;
+            check(SUCCEEDED(dev->CreateTexture2D(&hi,nullptr,texture.put())) &&
+                  SUCCEEDED(dev->CreateRenderTargetView(texture.get(),nullptr,output.put())),"4K driver target");
+            MeshEyeParameters p{};p.eyeLocal[2]=.5f;p.model[0]=wheelWidth;p.model[1]=1;
+            const float visible[]={-.7f,-.7f,.7f,.7f};
+            check(r.aperture(p,visible),"driver aperture at 4K");
+            check(r.render(dev.get(),ctx.get(),texture.get(),hi.Format,nullptr,p,output.get(),nullptr,0),
+                  "render wheel and real fitted driver into 4096 target");
+        }
+
         check(changed(wheel,arms)>150,"driver pixels");
         check(changed(arms,right)>150,"stereo disparity");
         check(pose(0,3,0,false,false) && changed(arms,draw(0))>50,"glove tint");

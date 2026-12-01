@@ -1155,10 +1155,10 @@ int main(int argc, char **argv) {
                 check(page!=images.end() && wheel.frames[0].width==32 && wheel.frames[0].height==16,
                     "high-resolution wheel targets leave dashboard/page capture dimensions unchanged");
                 for(bool driver:{false,true})for(unsigned pageWidth:{32u,768u,1920u})
-                    check(og::wheel_render_pixels(kind,driver,pageWidth)==2048,"driver visibility and web capture width cannot lower detailed-wheel quality");
+                    check(og::wheel_render_pixels(kind,driver,pageWidth)==(driver?4096u:2048u),"driver visibility and web capture width cannot lower detailed-wheel quality");
             }
             check(og::wheel_render_pixels(0,false,32)==256 && og::wheel_render_pixels(1,false,768)==768 &&
-                og::wheel_render_pixels(6,false,1920)==1024 && og::wheel_render_pixels(5,true,32)==1536,
+                og::wheel_render_pixels(6,false,1920)==1024 && og::wheel_render_pixels(5,true,32)==4096,
                 "other models retain their previous mesh and driver budgets");
         }
         renderer.reset();

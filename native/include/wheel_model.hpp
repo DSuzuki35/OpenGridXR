@@ -22,7 +22,13 @@ inline unsigned wheel_pixel_count(unsigned device) {
 inline unsigned wheel_render_pixels(unsigned modelKind,bool driverReady,unsigned pageWidth) {
     // These detailed built-in CAD wheels have a fixed per-eye mesh budget.
     // A small dashboard page must not reduce the entire wheel's sharpness.
+    // The driver expands the projected area: keep more pixels for the wheel.
+    if(driverReady)return 4096;
     if(modelKind==7 || modelKind==8)return 2048;
-    return driverReady?1536u:std::clamp(pageWidth,256u,1024u);
+    return std::clamp(pageWidth,256u,1024u);
+}
+inline unsigned wheel_render_samples(unsigned pixels,unsigned supported) {
+    // 4K driver views use spatial resolution instead of four MSAA samples.
+    return pixels>2048?1u:supported;
 }
 }

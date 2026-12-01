@@ -1,3 +1,4 @@
+#include "wheel_model.hpp"
 #include "../wheels/mesh_renderer.h"
 #include <chrono>
 #include <filesystem>
@@ -62,8 +63,9 @@ int main() {
                 check(low.prepare(dev.get(),1024,1024,false,false,1) && low.depth.get()==ordinaryDepth,
                     "alternating 2048/1024 overlays preserve ordinary resources");
             }
-            auto& driver=cache.select(true,1536,1536);
-            check(driver.prepare(dev.get(),1536,1536,false,false,1),"older driver budget retains separate resources");
+            auto& driver=cache.select(true,4096,4096);
+            check(driver.prepare(dev.get(),4096,4096,true,false,og::wheel_render_samples(4096,4)),"4K driver retains separate resources");
+            check(driver.samples==1 && !driver.sampleColor && !driver.sampleEmission, "4K avoids multiplying memory by four MSAA samples");
             cache.releaseDriver();
             check(cache.select(false,2048,2048).depth.get()==detailedDepth,"releasing an older driver keeps active detailed wheels intact");
             cache.useDetailed(0,false);check(cache.hasDetailed(),"second detailed wheel retains the shared targets");

@@ -12,13 +12,13 @@ A Windows OpenXR toolkit for **iRacing** and **Le Mans Ultimate**. Place a wheel
 
 If you run into an issue, feel free to clone or fork the repository, open it with your favorite AI coding tool, and ask it to investigate and fix the problem. Review and test the changes, then submit a pull request with a short explanation and your test results. See [Contributing](CONTRIBUTING.md) for build instructions. A reply or merge is not guaranteed.
 
-## Version 1.3.0
+## Version 1.3.1
 
-Version 1.3.0 includes:
+Version 1.3.1 includes:
 
 - **GSI Artemis and X29+:** detailed materials, sharper encoders and 2048-pixel rendering per eye. Models supplied by Gomez Sim Industries. [Preview and setup](docs/steering-wheels.md)
 - **Artemis UltraLink:** live mode names in the ring windows and optional colored game values on the knobs. [SimHub setup](docs/simhub-wheel-lights.md)
-- **Improved experimental driver:** fitted grips for both new wheels, smoother joints and corrected sleeve contours. [Controls](docs/driver-test.md#fit-the-seat-and-body)
+- **Improved experimental driver:** fitted grips, smoother joints and corrected sleeve contours; a 4096-pixel driver view improves wheel clarity with hands enabled. [Controls](docs/driver-test.md#fit-the-seat-and-body)
 - **SteadyXR 1.1.0 output controls and presets:** exact window sizing, borderless mode, live output changes and Dan Suzuki Motion On. [Stream setup](docs/streaming.md)
 - **VR overlay stability:** retain the last complete overlay image during brief capture contention or wheel image waits.
 

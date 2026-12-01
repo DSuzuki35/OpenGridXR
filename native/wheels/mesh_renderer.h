@@ -59,7 +59,7 @@ struct MeshTargets {
 
 // Intermediate targets are shared by all slots in a size class. In particular,
 // the detailed wheels with/without a driver reuse one 2048px set instead of
-// forcing 2048/1024/1536 allocations on every alternating overlay draw.
+// forcing detailed/ordinary/driver allocations on every alternating overlay draw.
 class MeshTargetCache {
     MeshTargets ordinary;
     std::unique_ptr<MeshTargets> driver,detailed;
