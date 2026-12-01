@@ -68,7 +68,10 @@ const assert = require('node:assert/strict');
     assert.equal(await app.evaluate(() => globalThis.simHubBridgeFixture.installs), 2);
     await page.getByText('Supported wheels and manual installation', {exact:true}).click();
     assert.equal(await page.getByRole('button', {name:'Open bridge files',exact:true}).isVisible(), true);
-    assert.match(await page.locator('body').innerText(), /Hyper P1, Hyper SL, GXL V2, GT-MAX 32, FPE2 and Ascher Artura Ultimate/);
+    const supported = await page.locator('details').filter({hasText:'Supported wheels and manual installation'}).innerText();
+    for (const name of ['Hyper P1','Hyper SL','GXL V2','GT-MAX 32','FPE2','Ascher Artura Ultimate','Artemis','X29+'])
+      assert.ok(supported.includes(name), `${name} is documented in the bridge setup`);
+    assert.match(supported, /X29\+ supports an experimental virtual profile/);
     assert.equal(await choose.evaluate(button => {
       const container = button.parentElement.getBoundingClientRect();
       return [...button.parentElement.querySelectorAll('button')].every(item => {
