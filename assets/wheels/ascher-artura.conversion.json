@@ -1,16 +1,16 @@
 {
   "format": "AGMESH1",
-  "version": 5,
+  "version": 7,
   "vertex_stride": 36,
   "file": "ascher-artura.agm",
-  "sha256": "3db2b2353615a1d6ab182620c08285f0045b8c0686242a4fa27087a6e620a859",
-  "bytes": 22580496,
+  "sha256": "1cc8d0467c8df10fbdf096865d1e162303b1b063d4403d10e4660f86a12e9130",
+  "bytes": 32114032,
   "vertices": 564102,
   "indices": 564102,
   "triangles": 188034,
   "atlas": [
-    64,
-    64
+    256,
+    256
   ],
   "width_m": 0.3,
   "kind": 6,
@@ -34,7 +34,7 @@
   },
   "display": {
     "supported": true,
-    "source_body": "K\u00f6rper17",
+    "source_body": "Körper17",
     "source_rectangle_mm": [
       -43.3,
       7.8,
@@ -55,9 +55,212 @@
     "mapping": "ascher-artura.mapping.json"
   },
   "materials": {
-    "type": "Diffuse RGBA atlas",
-    "count": 14,
-    "palette": "Supplied muted palette",
-    "source_report": "ascher-artura-source-report.json"
-  }
+    "type": "Tangent-space normal / roughness / metallic atlas",
+    "count": 18,
+    "palette": "Owner-confirmed aluminium, anodized controls, plastic and rubber",
+    "source_report": "ascher-artura-source-report.json",
+    "control_colors": "ascher-artura.colors.json",
+    "material_config": "ascher-artura.materials.json",
+    "material_palette": [
+      {
+        "slot": 0,
+        "rgb": [
+          170,
+          177,
+          130
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 1,
+        "rgb": [
+          24,
+          24,
+          24
+        ],
+        "kind": "satinBlackAluminium",
+        "roughness": 0.48,
+        "metalness": 0.72
+      },
+      {
+        "slot": 2,
+        "rgb": [
+          190,
+          190,
+          185
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 3,
+        "rgb": [
+          12,
+          12,
+          12
+        ],
+        "kind": "rubber",
+        "roughness": 0.92,
+        "metalness": 0
+      },
+      {
+        "slot": 4,
+        "rgb": [
+          35,
+          115,
+          195
+        ],
+        "kind": "anodizedColor",
+        "roughness": 0.34,
+        "metalness": 0.78
+      },
+      {
+        "slot": 5,
+        "rgb": [
+          14,
+          14,
+          14
+        ],
+        "kind": "blackPlastic",
+        "roughness": 0.64,
+        "metalness": 0
+      },
+      {
+        "slot": 6,
+        "rgb": [
+          150,
+          155,
+          160
+        ],
+        "kind": "steel",
+        "roughness": 0.42,
+        "metalness": 0.95
+      },
+      {
+        "slot": 7,
+        "rgb": [
+          10,
+          10,
+          10
+        ],
+        "kind": "blackGlass",
+        "roughness": 0.2,
+        "metalness": 0.03
+      },
+      {
+        "slot": 8,
+        "rgb": [
+          195,
+          32,
+          20
+        ],
+        "kind": "anodizedColor",
+        "roughness": 0.34,
+        "metalness": 0.78
+      },
+      {
+        "slot": 9,
+        "rgb": [
+          78,
+          48,
+          48
+        ],
+        "kind": "blackPlastic",
+        "roughness": 0.64,
+        "metalness": 0
+      },
+      {
+        "slot": 10,
+        "rgb": [
+          38,
+          155,
+          67
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 11,
+        "rgb": [
+          185,
+          157,
+          38
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 12,
+        "rgb": [
+          170,
+          40,
+          35
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 13,
+        "rgb": [
+          190,
+          103,
+          33
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 14,
+        "rgb": [
+          150,
+          52,
+          139
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 15,
+        "rgb": [
+          41,
+          150,
+          164
+        ],
+        "kind": "lettering",
+        "roughness": 0.75,
+        "metalness": 0
+      },
+      {
+        "slot": 16,
+        "rgb": [
+          38,
+          155,
+          67
+        ],
+        "kind": "blackPlastic",
+        "roughness": 0.64,
+        "metalness": 0
+      },
+      {
+        "slot": 17,
+        "rgb": [
+          170,
+          40,
+          35
+        ],
+        "kind": "blackPlastic",
+        "roughness": 0.64,
+        "metalness": 0
+      }
+    ]
+  },
+  "tangent_stride": 16
 }

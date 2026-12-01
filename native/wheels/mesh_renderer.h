@@ -86,6 +86,7 @@ public:
 };
 
 struct MeshAsset {
+    bool arturaMaterials{};
     Com<ID3D11Buffer> vertices,indices,tangents;
     Com<ID3D11Texture2D> atlas,material;
     Com<ID3D11ShaderResourceView> atlasView,materialView;

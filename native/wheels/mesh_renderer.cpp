@@ -220,9 +220,15 @@ float3 materialColor(float3 albedo,float ao,float4 surface,Varying input) {
     v+=2*cross(lightRotation.xyz,cross(lightRotation.xyz,v)+lightRotation.w*v);
     float rough=clamp(surface.b,.12,.95),metal=saturate(surface.a);
     float3 f0=lerp(.04.xxx,albedo,metal);
+    // Authored Artura black rubber/plastic: weaker neutral reflections, while
+    // metal, printing and all other wheels keep their existing response.
+    bool darkArtura=lightOptions.y>=16 && metal<.1 && rough>.5 && max(albedo.r,max(albedo.g,albedo.b))<.03;
+    float matteReflectance=rough>.85?.002:.004;
+    if(darkArtura)f0=matteReflectance.xxx;
     float3 reflected=reflect(-v,n);
     float nv=saturate(dot(n,v));
     float3 fresnel=f0+(max((1-rough).xxx,f0)-f0)*pow(1-nv,5);
+    if(darkArtura)fresnel=f0+((rough>.85?.006:.015).xxx-f0)*pow(1-nv,5);
     // Broad neutral cockpit reflections, evaluated analytically. The original
     // material maps control the lobe width; no environment capture/readback.
     // A dark cockpit with broad light openings, rather than an illuminated
@@ -237,7 +243,7 @@ float3 materialColor(float3 albedo,float ao,float4 surface,Varying input) {
     float3 color=albedo*(1-metal)*diffuse*ao+fresnel*environment*lerp(ao,1,.2);
     // Soft cockpit bounce uses normal-incidence reflectance, never a grazing
     // Fresnel floor; dark rubber stays legible without outlining every edge.
-    color+=f0*float3(.23,.26,.30)*lerp(ao,1,.15);
+    color+=f0*(darkArtura?.26.xxx:float3(.23,.26,.30))*lerp(ao,1,.15);
     return color;
 }
 #endif
@@ -468,6 +474,7 @@ bool MeshTargets::prepare(ID3D11Device* device,uint32_t w,uint32_t h,bool bloom,
 }
 
 bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kind) noexcept {
+    arturaMaterials=false;
     if(!device || !path) return false;
     try {
         // Keep reading this immutable file if the desktop app atomically installs
@@ -484,6 +491,7 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         auto bytes=_ftelli64(file);
         if(bytes<32 || bytes>128*1024*1024 || _fseeki64(file,0,SEEK_SET)!=0) return false;
         Header h{}; if(std::fread(&h,1,sizeof(h),file)!=sizeof(h)) return false;
+        arturaMaterials=kind==6 && h.version==7 && h.vertices==564102 && h.indices==564102;
         if(std::memcmp(h.magic,"AGMESH1\0",8) || h.version<1 || h.version>7 || h.reserved ||
            !h.vertices || h.vertices>1000000 || !h.indices || h.indices>3000000 || h.indices%3 ||
            !h.width || !h.height || h.width>4096 || h.height>4096) return false;
@@ -730,7 +738,9 @@ void MeshRenderer::setLights(bool enabled,const ModelLightsFrame& frame,uint64_t
     lightsNeedUpload=true;
     coloredLights=false;
     lights.options[0]=enabled?1.0f:0.0f;
-    lights.options[1]=(frame.ring_rotation<=3?float(frame.ring_rotation):0)+(active && active->materialView?(active->tangents?8.f:4.f):0.f);
+    // Bits 0-1: ring rotation; 4/8: material format; 16: authored Artura response.
+    // Adding 16 also preserves the modulo-four phase of the legacy ring path.
+    lights.options[1]=(frame.ring_rotation<=3?float(frame.ring_rotation):0)+(active && active->materialView?(active->tangents?8.f:4.f):0.f)+(active && active->arturaMaterials?16.f:0.f);
     std::memset(lights.colors,0,sizeof(lights.colors));
     if(!enabled || frame.count!=kModelLightCount || frame.ring_rotation>3 || !frame.sampled_tick_ms ||
        frame.sampled_tick_ms>now || now-frame.sampled_tick_ms>1000) return;
