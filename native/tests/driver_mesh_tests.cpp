@@ -18,12 +18,66 @@ static void verifyFit(const fs::path& path) {
     using namespace driver_fit;
     std::ifstream file(path,std::ios::binary);char magic[8];uint32_t header[7];
     file.read(magic,8);file.read(reinterpret_cast<char*>(header),sizeof(header));
-    check(file && header[0]==5,"built-in driver has v5 anatomy metadata");
+    check(file && (header[0]==5 || header[0]==6),"built-in driver has supported anatomy metadata");
     const auto vertices=header[1],indices=header[2],joints=header[3];
+    check(vertices<=300000 && indices<=1200000 && joints>0 && joints<=128 && header[4]==241,
+          "driver metadata counts are bounded before reading test arrays");
     file.seekg(36ull+vertices*68ull+indices*4ull+241ull*joints*48+241ull*4*6*4);
     Metadata meta;uint32_t roles[128];Frame frames[241];
     file.read(reinterpret_cast<char*>(&meta),sizeof(meta));file.read(reinterpret_cast<char*>(roles),joints*4);
     file.read(reinterpret_cast<char*>(frames),sizeof(frames));check(bool(file),"read calibration metadata");
+    const auto poseAt=[&](float angle){return sample(frames,(angle+360)/3);};
+    const auto gripLocal=[](float angle,Vec wrist) {
+        return gripRotation(angle*.01745329252f).point(wrist);
+    };
+    // The exported cuff landmark must use the same longitudinal hand axis as
+    // the cooker. A cloth-bone tail can differ enough to make native fitting
+    // swivel an otherwise approved elbow by more than 15 cm.
+    const auto authoredPlan=prepare(frames,meta,{},{},meta.width);
+    check(authoredPlan.valid,"authored driver has a valid native fit");
+    const auto driverName=path.stem().string();
+    const bool legacyDriver=driverName=="fpe2" || driverName=="ascher-artura";
+    if(!legacyDriver)
+        check(length(authoredPlan.correction)<1e-5f,"fitted driver needs no default seat correction");
+    for(unsigned f=0;f<241;f++) {
+        const float radians=(float(f)*3-360)*.01745329252f;
+        const auto wheel=steering({},radians),back=gripRotation(radians);
+        const auto solved=solve(frames[f],meta,authoredPlan,back,back,meta.width);
+        for(unsigned side=0;side<2;side++) {
+            const auto* p=frames[f].points[side];
+            check(dot(unit(p[6]-p[2]),unit(p[2]-p[1]))>.69f,
+                  "exported hand axis preserves authored wrist limit");
+            if(length(authoredPlan.correction)<1e-5f)
+                check(length(wheel.point(solved.elbows[side])-p[1]*meta.width)<.0005f,
+                      "native default fit preserves the authored elbow path");
+        }
+    }
+    Vec previousElbow[2]{};
+    for(unsigned f=0;f<=960;f++) {
+        const float radians=(float(f)*.75f-360)*.01745329252f;
+        const auto wheel=steering({},radians),back=gripRotation(radians);
+        const auto solved=solve(sample(frames,float(f)*.25f),meta,authoredPlan,back,back,meta.width);
+        for(unsigned side=0;side<2;side++) {
+            const Vec current=wheel.point(solved.elbows[side]);
+            if(f)check(length(current-previousElbow[side])<.04f,
+                       "native interpolated elbow path has no sudden branch flips");
+            previousElbow[side]=current;
+        }
+    }
+    for(float direction:{-1.f,1.f}) {
+        const float heldAngle=legacyDriver?159.f:120.f;
+        const float transferAngle=legacyDriver?180.f:145.f;
+        const auto before=poseAt(direction*heldAngle),handover=poseAt(direction*transferAngle);
+        unsigned moving=0;
+        for(unsigned side=0;side<2;side++) {
+            const Vec neutral=frames[120].points[side][2];
+            // The cooker checks the palm contact itself. A wrist can swing
+            // around that fixed contact while relieving a crossed-arm grasp.
+            check(length(gripLocal(direction*heldAngle,before.points[side][2])-neutral)*meta.width<.075f,"wrists remain near their grips before the contact change");
+            moving+=length(gripLocal(direction*transferAngle,handover.points[side][2])-neutral)*meta.width>.09f;
+        }
+        check(moving==1,"one hand regrips while the other stays on the wheel");
+    }
     const DriverFit fits[]={{},{-.3f,-.3f,.75f,-20,.7f,-.15f},{.3f,.4f,1.25f,30,1.15f,.15f},
                             {-.08f,.04f,1.08f,12,.85f,.06f}};
     bool sawLimit=false;
@@ -31,6 +85,13 @@ static void verifyFit(const fs::path& path) {
     for(const auto& settings:settingsList)for(float width:{.27f,.30f,.32f,.36f})for(const auto& fit:fits) {
       const auto plan=prepare(frames,meta,fit,settings,width);
       if(!plan.valid) {
+          // A 36 cm wheel with both a displaced and tilted shaft can exceed
+          // the true hand-axis limit of the legacy poses. Rejecting that fit
+          // is safer than rotating an elbow to satisfy a cloth-bone proxy.
+          if(legacyDriver && width>.35f && settings.tiltDegrees>=10.f) {
+              check(plan.limited,"unreachable wide tilted fit reports its limit");
+              continue;
+          }
           float worst=0;
           for(unsigned f=0;f<241;f++) {
               const float a=(float(f)*3-360)*.01745329252f;const auto g=gripRotation(a);
@@ -62,10 +123,26 @@ static void verifyFit(const fs::path& path) {
             for(unsigned side=0;side<2;side++) {
                 const auto* p=sampled.points[side];const Vec sh=p[0]*meta.width,el=p[1]*meta.width,wr=p[2]*meta.width;
                 check(length(solved.wrists[side]-grip.point(p[2]*width))<1e-6f,"fit preserves grip wrist target");
-                check(std::abs(length(solved.elbows[side]-solved.shoulders[side])-meta.upper[side])<.0002f,"upper arm length is anatomical");
+                const float upperError=std::abs(length(solved.elbows[side]-solved.shoulders[side])-meta.upper[side]);
+                if(upperError>=.0002f)std::cerr<<"Upper arm error "<<upperError<<" at frame "<<f<<" width "<<width<<" seat "<<fit.seatHeight<<'\n';
+                check(upperError<.0002f,"upper arm length is anatomical");
                 check(std::abs(length(solved.wrists[side]-solved.elbows[side])-meta.lower[side])<.0002f,"forearm length is anatomical");
                 check(length(solved.transforms[3+side].point(el)-solved.transforms[5+side].point(el))<.0002f,"elbow seam remains joined");
                 check(length(solved.transforms[5+side].point(wr)-solved.transforms[7+side].point(wr))<.0002f,"cuff remains joined to wrist");
+                const Vec sourceHinge=cross(el-sh,wr-el);
+                const Vec targetHinge=cross(solved.elbows[side]-solved.shoulders[side],solved.wrists[side]-solved.elbows[side]);
+                if(length(sourceHinge)>1e-6f && length(targetHinge)>1e-6f) {
+                    for(unsigned role:{3+side,5+side,15+side})
+                        check(dot(unit(solved.transforms[role].vector(sourceHinge)),unit(targetHinge))>.9999f,
+                              "seat fitting preserves a shared elbow hinge without adding axial twist");
+                }
+                const auto& seam=solved.transforms[15+side];
+                check(length(seam.point(el)-solved.elbows[side])<.0002f,"elbow volume helper stays at the joint");
+                const Vec bisector=unit(unit(el-sh)+unit(wr-el));
+                const Vec fittedBisector=unit(unit(solved.elbows[side]-solved.shoulders[side])+unit(solved.wrists[side]-solved.elbows[side]));
+                check(dot(unit(seam.vector(bisector)),fittedBisector)>.9999f,"elbow volume helper follows both sides of the bend");
+                for(Vec axis:{Vec{1,0,0},Vec{0,1,0},Vec{0,0,1}})
+                    check(std::abs(length(seam.vector(axis))-1)<.0001f,"elbow volume correction does not scale the sleeve");
                 const Vec hip=p[3]*meta.width,knee=p[4]*meta.width,ankle=p[5]*meta.width;
                 check(length(solved.transforms[9+side].point(knee)-solved.transforms[11+side].point(knee))<.0002f,"knee seam remains joined");
                 check(length(solved.transforms[11+side].point(ankle)-solved.transforms[13+side].point(ankle))<.0002f,"ankle seam remains joined");
@@ -90,10 +167,12 @@ static void verifyFit(const fs::path& path) {
     const DriverFit regressionFit{-.244535f,-.24798f,.831632f,-5.76017f,1.14265f,-.0438939f};
     const auto regressionPlan=prepare(frames,meta,regressionFit,regressionMount,.359067f);
     check(regressionPlan.valid,"interpolated handover regression has a safe calibration");
-    const float regressionAngle=-79.5f*.01745329252f;const auto regressionGrip=gripRotation(regressionAngle);
-    const auto regressionFrame=sample(frames,(-79.5f+360)/3);
-    const auto regression=solve(regressionFrame,meta,regressionPlan,inverseRigid(steering(regressionMount,regressionAngle)),regressionGrip,.359067f);
-    check(wristsComfortable(regression,regressionFrame,regressionGrip),"interpolated handover cannot produce extreme wrist flexion");
+    for(float degrees:{-79.5f,-175.5f}) {
+        const float regressionAngle=degrees*.01745329252f;const auto regressionGrip=gripRotation(regressionAngle);
+        const auto regressionFrame=poseAt(degrees);
+        const auto regression=solve(regressionFrame,meta,regressionPlan,inverseRigid(steering(regressionMount,regressionAngle)),regressionGrip,.359067f);
+        check(wristsComfortable(regression,regressionFrame,regressionGrip),"interpolated handover cannot produce extreme wrist flexion");
+    }
 }
 template<class F> void loaded(F select) {
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
@@ -144,6 +223,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto modelId=fs::path(argv[1]).stem().string();
         const auto kind=og::wheel_kind(modelId);
         check(kind && og::wheel_driver_model(modelId)==fs::path(argv[2]).stem().string(),"built-in wheel selects its fitted driver asset");
+        const float wheelWidth=kind==4?.32f:kind>=7?.29f:.30f;
         loaded([&]{return r.selectModel(dev.get(),0,argv[1],kind,kind);});
         r.setLights(false,ModelLightsFrame{},0);
         D3D11_TEXTURE2D_DESC desc{};desc.Width=desc.Height=argc>3?1536:512;desc.SampleDesc.Count=desc.ArraySize=desc.MipLevels=1;
@@ -165,7 +245,7 @@ int wmain(int argc,wchar_t** argv) {
         auto draw=[&](unsigned eye,bool camera=false) {
             const XrVector3f origin{eye?.032f:-.032f,.355f,.475f};
             const auto local=wheelLocal(origin);
-            MeshEyeParameters p{};p.eyeLocal[0]=local.x;p.eyeLocal[1]=local.y;p.eyeLocal[2]=local.z;p.model[0]=kind==4?.32f:.30f;p.model[1]=1;
+            MeshEyeParameters p{};p.eyeLocal[0]=local.x;p.eyeLocal[1]=local.y;p.eyeLocal[2]=local.z;p.model[0]=wheelWidth;p.model[1]=1;
             const float visible[]={-.6f,-.6f,.6f,.6f};
             check(r.aperture(p,visible),"visible wheel aperture");
             if(!camera) {p.aperture[0]=0;p.aperture[1]=-.075f;p.aperture[2]=.80f;p.aperture[3]=.80f;}
@@ -224,7 +304,6 @@ int wmain(int argc,wchar_t** argv) {
         };
         const float identity[]={1,0,0,0,0,1,0,0,0,0,1,0};
         DriverFit fit;
-        const float wheelWidth=kind==4?.32f:.30f;
         auto pose=[&](float angle,unsigned glove,unsigned suit,bool torso,bool legs,bool custom=false){
             wheelPose=og::steered_dashboard(identityPose,custom?XrVector3f{.025f,.03f,.025f}:XrVector3f{},custom?10.f:0.f,angle);
             const auto x=wheelLocal({1,0,0},true),y=wheelLocal({0,1,0},true),z=wheelLocal({0,0,1},true),p=wheelLocal({});
@@ -241,10 +320,11 @@ int wmain(int argc,wchar_t** argv) {
         check(pose(1.7f,0,0,false,false) && changed(arms,draw(0))>150,"steering skin palette");
         check(pose(0,0,0,true,true) && changed(arms,draw(0))>150,"body visibility");
         constexpr float rad=.01745329252f;
-        for(float angle:{15.f,90.f,-15.f,-90.f}) {
-            pose(angle*rad,0,0,false,false);const auto first=draw(0);
-            pose((angle+std::copysign(360.f,angle))*rad,0,0,false,false);
-            check(changed(first,draw(0))<200u*(desc.Width/512)*(desc.Height/512),"continuous periodic steering after full turn");
+        for(float direction:{-1.f,1.f})for(float angle:{15.f,90.f,179.f,180.f,181.f,360.f}) {
+            check(pose(direction*angle*rad,0,0,false,false),"reference steering pose selected");
+            const auto first=draw(0);
+            check(pose(direction*(angle+360.f)*rad,0,0,false,false),"wrapped steering pose selected");
+            check(changed(first,draw(0))<200u*(desc.Width/512)*(desc.Height/512),"wrapped steering preserves the full-turn hand pose");
         }
         auto capture=[&](const std::wstring& suffix){
             if(argc<4)return;
@@ -255,7 +335,7 @@ int wmain(int argc,wchar_t** argv) {
         pose(0,0,0,false,false);capture(L"-neutral");
         pose(0,0,1,false,false);capture(L"-black-suit");
         pose(0,0,4,false,false);capture(L"-white-suit");
-        for(float angle:{70.f,90.f,120.f,180.f,360.f,-90.f}) {
+        for(float angle:{90.f,126.f,150.f,160.f,177.f,180.f,187.f,195.f,270.f,303.f,360.f,-126.f,-150.f,-160.f,-177.f,-180.f}) {
             pose(angle*rad,0,0,false,false);capture(L"-angle"+std::to_wstring(int(angle)));
         }
         pose(90.f*rad,0,0,false,false);const auto standard=draw(0,true);
@@ -267,7 +347,7 @@ int wmain(int argc,wchar_t** argv) {
         check(changed(draw(0,true),draw(1,true))>150,"fitted body stereo disparity");
         for(const auto& extreme:{DriverFit{-.3f,-.3f,.75f,-20,.7f,-.15f},DriverFit{.3f,.4f,1.25f,30,1.15f,.15f}}) {
             fit=extreme;
-            for(float angle:{0.f,70.f,90.f,180.f,360.f}) {
+            for(float angle:{0.f,150.f,160.f,180.f,270.f,360.f}) {
                 check(pose(angle*rad,0,0,true,true,true),"extreme fit selected");
                 draw(0,true);draw(1,true);
                 capture(std::wstring(fit.seatHeight<0?L"-fit-low-":L"-fit-high-")+std::to_wstring(int(angle)));
@@ -301,6 +381,23 @@ int wmain(int argc,wchar_t** argv) {
         r.forgetDriver(0);plane.write(0,true);
         check(!selectPlane(),"malformed index initially unavailable");loaded([&]{return r.idle();});
         check(!selectPlane() && r.driverFailed(0) && wheelRestored(),"out-of-range index rejected without hiding wheel");
+        if(kind>=7) {
+            // v6 elbow helpers must never be interpreted as legacy v5 roles.
+            // Check a real calibrated asset, including asynchronous failure.
+            for(uint32_t unsupportedVersion:{5u,7u}) {
+                r.forgetDriver(0);
+                fs::copy_file(argv[2],plane.path,fs::copy_options::overwrite_existing);
+                {
+                    std::fstream changed(plane.path,std::ios::binary|std::ios::in|std::ios::out);
+                    changed.seekp(8);changed.write(reinterpret_cast<const char*>(&unsupportedVersion),4);
+                    check(bool(changed),"write unsupported calibrated driver version");
+                }
+                check(!selectPlane(),"unsupported driver version initially unavailable");
+                loaded([&]{return r.idle();});
+                check(!selectPlane() && r.driverFailed(0) && wheelRestored(),
+                      "unsupported role version rejected without hiding wheel");
+            }
+        }
         std::cout<<"Visible driver changed "<<changed(wheel,arms)<<" pixels; stereo, steering, themes, optional body, cleanup and invalid asset passed.\n";
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}

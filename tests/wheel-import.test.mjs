@@ -5,7 +5,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { convertWheel, stageWheel } from "../desktop/wheel-import.cjs";
-import { createSpatialOverlay, validateSpatialOverlays, wheelModels } from "../src/spatial-overlays.mjs";
+import { createSpatialOverlay, validateSpatialOverlays, wheelModels, hasWheelDriver, wheelDriverAsset } from "../src/spatial-overlays.mjs";
 const obj = Buffer.from("v -3 0 0\nv 3 0 0\nv 0 2 1\nf -3 -2 -1\n");
 test("OBJ and binary STL become width-normalized native wheel triangles", () => {
   const stl = Buffer.alloc(134);
@@ -28,6 +28,10 @@ test("wheel profile references cannot name files or external URLs", () => {
   validate(item);
   assert.throws(() => validate({...item,wheelModel:"../../file"}));
   assert.throws(() => validate({...item,wheelLights:"true"}));
+  validate({...item,wheelModel:"artemis",wheelUltraLink:true});
+  validate({...item,wheelModel:"artemis",wheelUltraLink:false});
+  for (const invalid of [1,"true",null])
+    assert.throws(() => validate({...item,wheelModel:"artemis",wheelUltraLink:invalid}));
   for (const strength of [0, 42.5, 100]) validate({...item,wheelAmbientLight:strength});
   for (const strength of [-1, 101, NaN, "50"]) assert.throws(() => validate({...item,wheelAmbientLight:strength}));
 });
@@ -37,18 +41,21 @@ test("experimental driver validates themes and only enables for supported wheels
   const validate = item => validateSpatialOverlays({ enabled: true, pixelBudgetMP: 60, items: [item] });
   validate(wheel);
   validate({ ...wheel, driverEnabled: true, driverGloveTheme: 0, driverSuitTheme: 4, driverTorso: true, driverLegs: false });
-  for (const model of wheelModels) validate({ ...wheel, wheelModel: model.id, driverEnabled: true });
+  for (const model of wheelModels) {
+    const check = () => validate({ ...wheel, wheelModel: model.id, driverEnabled: true });
+    if (hasWheelDriver(model.id)) check(); else assert.throws(check);
+  }
   for (const patch of [{ driverEnabled: 1 }, { driverGloveTheme: 1.5 }, { driverSuitTheme: "4" },
     { driverSuitTheme: 5 }, { driverTorso: 0 }, { driverLegs: "false" }, { wheelModel: "a".repeat(64), driverEnabled: true }])
     assert.throws(() => validate({ ...wheel, ...patch }));
 });
 
-test("all GSI wheels share one verified driver asset", async () => {
+test("original GSI wheels share one verified driver asset", async () => {
   const { stageDriver } = await import("../desktop/driver-assets.cjs");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "driver-gsi-"));
   try {
     const source = path.resolve("assets/drivers");
-    await Promise.all(wheelModels.filter(m=>m.id!=="ascher-artura").map(m=>stageDriver(m.id,source,root)));
+    await Promise.all(wheelModels.filter(m=>wheelDriverAsset(m.id)==="fpe2").map(m=>stageDriver(m.id,source,root)));
     const folder=path.join(root,"OpenGridXR","wheels");
     assert.deepEqual(await fs.readdir(folder),["fpe2.agd"]);
     assert.deepEqual(await fs.readFile(path.join(folder,"fpe2.agd")),await fs.readFile(path.join(source,"fpe2.agd")));

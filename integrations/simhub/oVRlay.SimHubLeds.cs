@@ -16,8 +16,8 @@ using SimHub.Plugins.OutputPlugins.GraphicalDash.LedModules;
 using SimHub.Plugins.OutputPlugins.GraphicalDash.PSE;
 
 [assembly: AssemblyTitle("OpenGrid XR SimHub Lights")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace oVRlay.SimHubLeds
 {
@@ -25,7 +25,13 @@ namespace oVRlay.SimHubLeds
     {
         public bool Enabled { get; set; }
         public bool[] VirtualModels { get; set; }
-        public ObserverSettings() { Enabled = true; VirtualModels = new bool[6]; }
+        public bool UltraLinkLabelsEnabled { get; set; }
+        public string[][] UltraLinkValueProperties { get; set; }
+        public ObserverSettings()
+        {
+            Enabled=true;VirtualModels=new bool[8];UltraLinkLabelsEnabled=true;
+            UltraLinkValueProperties=new[]{new string[8],new string[8],new string[8]};
+        }
     }
 
     [PluginName("OpenGrid XR Lights")]
@@ -58,7 +64,9 @@ namespace oVRlay.SimHubLeds
             new ModelSpec(3,"GXL V2",62,"DEC2C70A-4AA1-4E78-A022-2EEFE13C8A9A"),
             new ModelSpec(4,"GT-MAX 32",76,"F3D8503D-9234-4A44-B842-802C9A8552ED","3805B7BC-0587-4458-9AB9-0B9BDCD25377"),
             new ModelSpec(5,"FPE2",66,"EFC17674-559A-44DB-8D24-C6CFD203384D"),
-            new ModelSpec(6,"Ascher Artura Ultimate",63,"FB95779F-C045-42C0-9D04-C1B3861796EB")
+            new ModelSpec(6,"Ascher Artura Ultimate",63,"FB95779F-C045-42C0-9D04-C1B3861796EB"),
+            new ModelSpec(7,"Artemis",74,"d5a62d4f-3652-4829-a6a8-2050589abc2f_Embedded","d5a62d4f-3652-4829-a6a8-2050589abc2f_UserProject"),
+            new ModelSpec(8,"X29+ (experimental)",45)
         };
         private ObserverSettings settings;
         private volatile bool stopped = true;
@@ -68,6 +76,9 @@ namespace oVRlay.SimHubLeds
         private volatile ActiveDevice[] activeDevices=new ActiveDevice[0];
         private LocalUdpSender sender;
         private volatile LedForwarder[] forwarders;
+        private volatile UltraLinkForwarder ultraLink;
+        private UltraLinkPropertySource ultraLinkSource;
+        private volatile bool ultraLinkEnabled;
         private long nextBind;
         private readonly object lifecycleGate = new object();
 
@@ -80,7 +91,19 @@ namespace oVRlay.SimHubLeds
             PluginManager = pluginManager;
             VirtualWheelModes.SetMask(0);
             settings = this.ReadCommonSettings<ObserverSettings>("GeneralSettings", delegate { return new ObserverSettings(); });
-            if(settings.VirtualModels==null || settings.VirtualModels.Length!=6) settings.VirtualModels=new bool[6];
+            var modes=settings.VirtualModels;
+            Array.Resize(ref modes,Models.Length);
+            settings.VirtualModels=modes;
+            var valueProperties=settings.UltraLinkValueProperties;
+            Array.Resize(ref valueProperties,3);
+            for(int i=0;i<3;i++)
+            {
+                var row=valueProperties[i];Array.Resize(ref row,8);
+                for(int j=0;j<8;j++)row[j]=UltraLinkPropertySource.NormalizeProperty(row[j]);
+                valueProperties[i]=row;
+            }
+            settings.UltraLinkValueProperties=valueProperties;
+            ultraLinkEnabled=settings.UltraLinkLabelsEnabled;
             enabled = settings.Enabled;
             stopped = false;
             status = enabled ? "Waiting for supported wheels." : "Light mirroring is off.";
@@ -91,6 +114,9 @@ namespace oVRlay.SimHubLeds
                 sender = new LocalUdpSender();
                 forwarders=Models.Select(spec=>new LedForwarder(Stopwatch.GetTimestamp,Stopwatch.Frequency,
                     sender.Queue,spec.Id,spec.Count)).ToArray();
+                ultraLinkSource=new UltraLinkPropertySource(pluginManager.GetPropertyValue,
+                    Stopwatch.GetTimestamp,Stopwatch.Frequency,valueProperties);
+                ultraLink=new UltraLinkForwarder(Stopwatch.GetTimestamp,Stopwatch.Frequency,sender.Queue);
                 ApplyVirtualModes();
             }
             catch (Exception ex) { startupError = status = "Observer unavailable: " + ex.Message; }
@@ -114,6 +140,9 @@ namespace oVRlay.SimHubLeds
         public void DataUpdate(PluginManager pluginManager, ref GameData data)
         {
             if (stopped) return;
+            var labels=ultraLink;
+            bool gameRunning=data.GameRunning;
+            if(labels!=null)labels.TryPublish(delegate{return ultraLinkSource.Read(ultraLinkEnabled,gameRunning);});
             if (!enabled)
             {
                 lock (lifecycleGate)
@@ -231,7 +260,7 @@ namespace oVRlay.SimHubLeds
         {
             int mask=0;
             if(enabled && !stopped && forwarders!=null)
-                for(int i=0;i<6;++i) if(settings.VirtualModels[i]) mask|=1<<i;
+                for(int i=0;i<Models.Length;++i) if(settings.VirtualModels[i]) mask|=1<<i;
             VirtualWheelModes.SetMask(mask);
         }
 
@@ -254,7 +283,7 @@ namespace oVRlay.SimHubLeds
                 var row=new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,0,0,10) };
                 row.Children.Add(new TextBlock { Text=model.Name, Width=195, VerticalAlignment=VerticalAlignment.Center });
                 var mode=new ComboBox { Width=155, SelectedIndex=settings.VirtualModels[model.Id-1]?1:0 };
-                mode.Items.Add("Connected wheel"); mode.Items.Add("Virtual wheel");
+                mode.Items.Add(model.Id==8 ? "Off" : "Connected wheel"); mode.Items.Add("Virtual wheel");
                 mode.SelectedIndex=settings.VirtualModels[model.Id-1]?1:0;
                 mode.SelectionChanged+=delegate {
                     lock(lifecycleGate) {
@@ -283,6 +312,54 @@ namespace oVRlay.SimHubLeds
                 };
                 row.Children.Add(add); panel.Children.Add(row);
             }
+            var labelPanel=new StackPanel { Margin=new Thickness(0,10,0,16) };
+            var labelToggle=new CheckBox { Content="Sync Artemis encoder labels from GSI Companion", IsChecked=ultraLinkEnabled,
+                Margin=new Thickness(0,0,0,8) };
+            labelPanel.Children.Add(labelToggle);
+            labelPanel.Children.Add(new TextBlock {
+                Text="Select Artemis in GSI Companion and enable UltraLink. OpenGrid reads the three encoders' mode names and active modes automatically. It does not configure your wheel. Custom firmware ring colors are not captured by SimHub's host LED stream.",
+                TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12) });
+            labelPanel.Children.Add(new TextBlock {
+                Text="Optional values: paste the SimHub property for each mode, such as DataCorePlugin.GameData.NewData.BrakeBias. Leave blank to keep only the ring labels. Numbers show up to two decimals; missing values stay hidden.",
+                TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12) });
+            var labelRows=new TextBlock[3,8];
+            var encoderExpanders=new Expander[3];
+            for(int i=0;i<3;i++)
+            {
+                var values=new StackPanel { Margin=new Thickness(0,6,0,10) };
+                for(int j=0;j<8;j++)
+                {
+                    int encoder=i,mode=j;
+                    var row=new Grid { Margin=new Thickness(0,0,0,6) };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(135) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+                    var name=new TextBlock { Text="Mode "+(j+1),TextTrimming=TextTrimming.CharacterEllipsis,
+                        VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0) };
+                    labelRows[i,j]=name;row.Children.Add(name);
+                    var property=new TextBox { Text=settings.UltraLinkValueProperties[i][j],MaxLength=258,
+                        MinWidth=220,Padding=new Thickness(5,3,5,3),
+                        ToolTip="Optional SimHub property path for this mode. Paste the name from SimHub Available properties; this is not a formula." };
+                    Grid.SetColumn(property,1);row.Children.Add(property);
+                    property.LostKeyboardFocus+=delegate {
+                        string normalized=UltraLinkPropertySource.NormalizeProperty(property.Text);
+                        property.Text=normalized;
+                        if(settings.UltraLinkValueProperties[encoder][mode]==normalized)return;
+                        settings.UltraLinkValueProperties[encoder][mode]=normalized;SaveSettings();
+                    };
+                    values.Children.Add(row);
+                }
+                encoderExpanders[i]=new Expander { Header="Encoder "+(i+1)+(i==0?" · left":i==1?" · center":" · right"),Content=values,
+                    Margin=new Thickness(0,0,0,6) };
+                labelPanel.Children.Add(encoderExpanders[i]);
+            }
+            RoutedEventHandler labelChanged=delegate {
+                ultraLinkEnabled=labelToggle.IsChecked==true;settings.UltraLinkLabelsEnabled=ultraLinkEnabled;SaveSettings();
+            };
+            labelToggle.Checked+=labelChanged;labelToggle.Unchecked+=labelChanged;
+            var labelStatus=new TextBlock { TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,10) };
+            labelPanel.Children.Add(labelStatus);
+            var labelExpander=new Expander { Header="Artemis UltraLink labels and optional values",Content=labelPanel,Margin=new Thickness(0,8,0,16) };
+            panel.Children.Add(labelExpander);
             var statusText = new TextBlock { Text = status, TextWrapping = TextWrapping.Wrap };
             panel.Children.Add(statusText);
             RoutedEventHandler changed = delegate
@@ -302,7 +379,20 @@ namespace oVRlay.SimHubLeds
             toggle.Checked += changed;
             toggle.Unchecked += changed;
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-            timer.Tick += delegate { statusText.Text = status; };
+            timer.Tick += delegate {
+                statusText.Text=status;
+                if(!labelExpander.IsExpanded)return;
+                var labels=ultraLink;
+                labelStatus.Text=!ultraLinkEnabled?"Encoder label sync is off.":labels!=null && labels.Available?
+                    "GSI Companion mode properties available.":"Waiting for Artemis mode properties from GSI Companion.";
+                for(int i=0;i<3;i++)if(encoderExpanders[i].IsExpanded)for(int j=0;j<8;j++)
+                {
+                    string name=null;
+                    try{name=pluginManager.GetPropertyValue(UltraLinkPropertySource.Prefix+"Encoder"+(i+1)+".Mode"+(j+1)+"Name") as string;}catch(Exception){}
+                    labelRows[i,j].Text=(j+1)+" · "+(string.IsNullOrWhiteSpace(name)?"Mode "+(j+1):name);
+                    labelRows[i,j].ToolTip=name;
+                }
+            };
             var control = new UserControl { Content = panel };
             control.Loaded += delegate { timer.Start(); };
             control.Unloaded += delegate { timer.Stop(); };
@@ -318,6 +408,7 @@ namespace oVRlay.SimHubLeds
                 ApplyVirtualModes();
                 Unbind();
                 forwarders = null;
+                ultraLink=null;
                 previous = sender;
                 sender = null;
             }

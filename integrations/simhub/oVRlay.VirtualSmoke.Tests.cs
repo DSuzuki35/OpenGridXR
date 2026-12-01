@@ -18,16 +18,16 @@ class VirtualSmokeTests
             string path=Path.Combine(args[1],new AssemblyName(e.Name).Name+".dll");
             return File.Exists(path)?Assembly.LoadFrom(path):null;
         };
-        try {Run(Assembly.LoadFrom(args[0])); Console.WriteLine("PASS: six hardware-free identities, physical mapping/brightness/overrides, independent modes, disable/reconnect/dispose, provider recovery, nonblocking overlap."); return 0;}
+        try {Run(Assembly.LoadFrom(args[0])); Console.WriteLine("PASS: eight hardware-free identities, physical mapping/brightness/overrides, independent modes, disable/reconnect/dispose, provider recovery, nonblocking overlap."); return 0;}
         catch(Exception e) {Console.Error.WriteLine("FAIL: "+e);return 1;}
     }
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(Assembly assembly)
     {
         var registryType=assembly.GetType("oVRlay.SimHubLeds.VirtualWheelRegistry");
-        Check(registryType!=null,"Six hardware-free virtual wheel identities must be registered.");
+        Check(registryType!=null,"Eight hardware-free virtual wheel identities must be registered.");
         var descriptors=((IDeviceDescriptorsRegistry)Activator.CreateInstance(registryType)).GetDevices().ToArray();
-        Check(descriptors.Length==6 && descriptors.Select(d=>d.DeviceTypeID).Distinct().Count()==6,"Virtual devices must have six independent persistent identities.");
+        Check(descriptors.Length==8 && descriptors.Select(d=>d.DeviceTypeID).Distinct().Count()==8,"Virtual devices must have eight independent persistent identities.");
         Check(descriptors.All(d=>d.DetectionDescriptors.Count==0),"Virtual identities must never match USB hardware.");
         var host=new SimHub.Plugins.PluginManager();
         typeof(SimHub.Plugins.PluginManager).GetField("_manager",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(host,new IdleGame().GetTransparentProxy());
@@ -52,15 +52,15 @@ class VirtualSmokeTests
         var managerType=assembly.GetType("oVRlay.SimHubLeds.VirtualLedManager");
         var maskSetter=assembly.GetType("oVRlay.SimHubLeds.VirtualWheelModes").GetMethod("SetMask");
         Action<int> setMask=mask=>maskSetter.Invoke(null,new object[]{mask});
-        int[] counts={88,86,62,76,66,63}; int[] rpmStarts={68,68,46,52,46,42};
-        var managers=Enumerable.Range(1,6).Select(id=>(ILedDeviceManager)Activator.CreateInstance(managerType,new object[]{id})).ToArray();
+        int[] counts={88,86,62,76,66,63,74,45}; int[] rpmStarts={68,68,46,52,46,42,73,14};
+        var managers=Enumerable.Range(1,8).Select(id=>(ILedDeviceManager)Activator.CreateInstance(managerType,new object[]{id})).ToArray();
         Color[] rpm=Enumerable.Range(0,24).Select(i=>Color.FromArgb(200,80+i,40)).ToArray();
         Color[] buttons=Enumerable.Range(0,17).Select(i=>Color.FromArgb(40+i,120,200)).ToArray();
         Action<ILedDeviceManager> display=m=>m.Display(()=>rpm,()=>buttons,null,null,null,null,false,null,.5,.25,.75,1);
         setMask(0);
         foreach(var m in managers) {display(m); Check(!m.IsConnected() && m.LastState==null,"Connected mode must not generate virtual frames.");}
-        setMask(63);
-        for(int i=0;i<6;++i) {
+        setMask(255);
+        for(int i=0;i<8;++i) {
             var m=managers[i]; int after=0; m.AfterDisplay+=(s,e)=>++after; display(m);
             Check(after==1 && m.IsConnected(),"Virtual display must signal completed effects without hardware.");
             Check(m.GetLedDriver()==null && object.ReferenceEquals(m.GetDriverInstance(),m),"Virtual manager must expose no physical transport.");
@@ -68,7 +68,13 @@ class VirtualSmokeTests
             Color b=map.GetColor(0,m.LastState,false),r=map.GetColor(rpmStarts[i],m.LastState,false);
             Check(b.R==10 && b.G==30 && b.B==50,"Button brightness/order must be applied once.");
             Check(r.R==100 && r.G==40 && r.B==20,"RPM brightness and physical position must be preserved.");
-            Check(map.GetColor(counts[i]-1,m.LastState,false).G==(80+counts[i]-rpmStarts[i]-1)/2,"Last RPM index must be preserved.");
+            if(i<6) Check(map.GetColor(counts[i]-1,m.LastState,false).G==(80+counts[i]-rpmStarts[i]-1)/2,"Last RPM index must be preserved.");
+            if(i==6) {
+                Check(map.GetColor(51,m.LastState,false).G==51,"Artemis telemetry must run in reverse physical order.");
+                m.Display(()=>rpm,()=>buttons,()=>new[]{Color.Red,Color.Green,Color.Blue},null,null,null,false);
+                Check(map.GetColor(50,m.LastState,false).B==255,"Artemis aux colors must follow the third section.");
+            }
+            if(i==7) Check(map.GetColor(44,m.LastState,false).R==13,"X29+ central encoder must receive its own logical color.");
             var raw=Enumerable.Repeat(Color.Transparent,counts[i]).ToArray();raw[0]=Color.FromArgb(200,100,80);
             var overrides=Enumerable.Repeat(Color.Transparent,counts[i]).ToArray();overrides[0]=Color.FromArgb(12,24,36);
             m.Display(()=>rpm,()=>buttons,null,null,()=>raw,()=>overrides,false);

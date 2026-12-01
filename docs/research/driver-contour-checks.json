@@ -1,0 +1,592 @@
+{
+  "method": "Neutral authored AGD skinning: mean cross-section deviation from the elbow-wrist shaft, between 50 mm after the elbow and 40 mm before the wrist. Dense native default and adjusted-fit garment audits sample 961 angles each, spaced 0.75 degrees apart, using the same separated elbow/cuff bands as the preceding anatomy report. These are geometry checks, not clinical anatomy validation.",
+  "models": {
+    "artemis": {
+      "previous": {
+        "sha256": "563883ed078fe32b5622508ce180679f5b45f6ed6f87fd371ed8492ad82aeb42",
+        "bytes": 24882160,
+        "format": 6,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          19.715,
+          19.698
+        ]
+      },
+      "current": {
+        "sha256": "a2e1346556325d6d40a370b9bb953ac92bbaff0739f522566bf7720703ea3e40",
+        "bytes": 24882160,
+        "format": 6,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          4.902,
+          5.069
+        ]
+      },
+      "pose_checks_unchanged": true,
+      "default_fit": {
+        "poses": 961,
+        "native_calibration": {
+          "requested_seat_height_distance_shoulder_factor_lean": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "applied_seat_height_distance_shoulder_factor_lean": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "root_correction_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "limited": false
+        },
+        "joint_regions": {
+          "elbow0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 15.189,
+              "steering_deg": 183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "elbow1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 15.186,
+              "steering_deg": -183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          }
+        },
+        "central_torso_penetration": {
+          "glove0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper0": {
+            "max_mm": 33.291,
+            "p95_mm_at_peak": 28.622,
+            "steering_deg": 303.0,
+            "inside_vertices_at_peak": 252
+          },
+          "glove1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper1": {
+            "max_mm": 32.616,
+            "p95_mm_at_peak": 27.506,
+            "steering_deg": -303.0,
+            "inside_vertices_at_peak": 239
+          }
+        },
+        "opposite_limb_penetration": {
+          "glove0 into glove1": {
+            "max_mm": 18.102,
+            "p95_mm_at_peak": 14.829,
+            "steering_deg": -169.5,
+            "inside_vertices_at_peak": 3452
+          },
+          "glove1 into glove0": {
+            "max_mm": 18.102,
+            "p95_mm_at_peak": 14.829,
+            "steering_deg": 169.5,
+            "inside_vertices_at_peak": 3452
+          }
+        }
+      },
+      "adjusted_fit": {
+        "poses": 961,
+        "native_calibration": {
+          "requested_seat_height_distance_shoulder_factor_lean": [
+            0.025,
+            0.04,
+            1.04,
+            5.0
+          ],
+          "applied_seat_height_distance_shoulder_factor_lean": [
+            0.025,
+            0.04,
+            1.04,
+            5.0
+          ],
+          "root_correction_m": [
+            -0.006311,
+            -0.018242,
+            -0.023305
+          ],
+          "limited": true
+        },
+        "joint_regions": {
+          "elbow0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 17.835,
+              "steering_deg": 183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "elbow1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 17.901,
+              "steering_deg": -183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          }
+        },
+        "central_torso_penetration": {
+          "glove0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper0": {
+            "max_mm": 31.27,
+            "p95_mm_at_peak": 27.779,
+            "steering_deg": 303.0,
+            "inside_vertices_at_peak": 193
+          },
+          "glove1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper1": {
+            "max_mm": 38.548,
+            "p95_mm_at_peak": 33.645,
+            "steering_deg": 105.0,
+            "inside_vertices_at_peak": 176
+          }
+        },
+        "opposite_limb_penetration": {
+          "glove0 into glove1": {
+            "max_mm": 18.102,
+            "p95_mm_at_peak": 14.829,
+            "steering_deg": -169.5,
+            "inside_vertices_at_peak": 3452
+          },
+          "glove1 into glove0": {
+            "max_mm": 18.102,
+            "p95_mm_at_peak": 14.829,
+            "steering_deg": 169.5,
+            "inside_vertices_at_peak": 3452
+          }
+        }
+      }
+    },
+    "x29-plus": {
+      "previous": {
+        "sha256": "8389c1a68d665e3a4368bc5fbf767407fe31eb1c754af27a3082b2bd5f8b38c1",
+        "bytes": 24882160,
+        "format": 6,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          22.488,
+          22.52
+        ]
+      },
+      "current": {
+        "sha256": "df15b70a6dec6fb5dfc417956c94111c45964427e38754a1209648fe6da417a5",
+        "bytes": 24882160,
+        "format": 6,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          5.237,
+          5.402
+        ]
+      },
+      "pose_checks_unchanged": true,
+      "default_fit": {
+        "poses": 961,
+        "native_calibration": {
+          "requested_seat_height_distance_shoulder_factor_lean": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "applied_seat_height_distance_shoulder_factor_lean": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "root_correction_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "limited": false
+        },
+        "joint_regions": {
+          "elbow0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 18.177,
+              "steering_deg": 183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "elbow1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 18.173,
+              "steering_deg": -183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          }
+        },
+        "central_torso_penetration": {
+          "glove0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper0": {
+            "max_mm": 21.724,
+            "p95_mm_at_peak": 19.85,
+            "steering_deg": 306.0,
+            "inside_vertices_at_peak": 138
+          },
+          "glove1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper1": {
+            "max_mm": 20.454,
+            "p95_mm_at_peak": 18.896,
+            "steering_deg": -306.0,
+            "inside_vertices_at_peak": 121
+          }
+        },
+        "opposite_limb_penetration": {
+          "glove0 into glove1": {
+            "max_mm": 18.278,
+            "p95_mm_at_peak": 15.563,
+            "steering_deg": -165.75,
+            "inside_vertices_at_peak": 3626
+          },
+          "glove1 into glove0": {
+            "max_mm": 18.278,
+            "p95_mm_at_peak": 15.562,
+            "steering_deg": 165.75,
+            "inside_vertices_at_peak": 3626
+          }
+        }
+      },
+      "adjusted_fit": {
+        "poses": 961,
+        "native_calibration": {
+          "requested_seat_height_distance_shoulder_factor_lean": [
+            0.025,
+            0.04,
+            1.04,
+            5.0
+          ],
+          "applied_seat_height_distance_shoulder_factor_lean": [
+            0.025,
+            0.04,
+            1.04,
+            5.0
+          ],
+          "root_correction_m": [
+            -0.007076,
+            -0.02133,
+            -0.026629
+          ],
+          "limited": true
+        },
+        "joint_regions": {
+          "elbow0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 20.523,
+              "steering_deg": 183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff0": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "elbow1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "poses_with_exposed_elbow_on_outward_bisector": 0,
+            "least_outer_sleeve_coverage": {
+              "outward_margin_mm": 20.585,
+              "steering_deg": -183.0
+            },
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          },
+          "cuff1": {
+            "sample_step_deg": 0.75,
+            "intersecting_poses": 0,
+            "inside_opposing_band": {
+              "max_mm": 0.0,
+              "p95_mm_at_peak": 0.0,
+              "steering_deg": null
+            }
+          }
+        },
+        "central_torso_penetration": {
+          "glove0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm0": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper0": {
+            "max_mm": 19.049,
+            "p95_mm_at_peak": 17.939,
+            "steering_deg": 306.0,
+            "inside_vertices_at_peak": 96
+          },
+          "glove1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "forearm1": {
+            "max_mm": 0.0,
+            "p95_mm_at_peak": 0.0,
+            "steering_deg": null,
+            "inside_vertices_at_peak": 0
+          },
+          "distal_upper1": {
+            "max_mm": 26.133,
+            "p95_mm_at_peak": 22.84,
+            "steering_deg": 117.0,
+            "inside_vertices_at_peak": 103
+          }
+        },
+        "opposite_limb_penetration": {
+          "glove0 into glove1": {
+            "max_mm": 18.278,
+            "p95_mm_at_peak": 15.563,
+            "steering_deg": -165.75,
+            "inside_vertices_at_peak": 3626
+          },
+          "glove1 into glove0": {
+            "max_mm": 18.278,
+            "p95_mm_at_peak": 15.562,
+            "steering_deg": 165.75,
+            "inside_vertices_at_peak": 3626
+          }
+        }
+      }
+    },
+    "ascher-artura": {
+      "previous": {
+        "sha256": "691aa1ed223ee814ea34c5b155d2c567aabfc78f7cbffc37a332e629233a82ee",
+        "bytes": 24627576,
+        "format": 5,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          13.532,
+          13.643
+        ]
+      },
+      "current": {
+        "sha256": "78b59dfdd0774c344a508aeed6e5eb29020a52b38a78b15478737e7488c86b5b",
+        "bytes": 24627576,
+        "format": 5,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          5.028,
+          5.196
+        ]
+      }
+    },
+    "fpe2": {
+      "previous": {
+        "sha256": "be4a342067e320d9225109ffc68ad402d77245a7a1df06a2a60658fcd4756002",
+        "bytes": 24627576,
+        "format": 5,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          12.525,
+          12.635
+        ]
+      },
+      "current": {
+        "sha256": "cbd4582744e8cec321278f90569c07c9e590e444cba954e7705d6f77b8267761",
+        "bytes": 24627576,
+        "format": 5,
+        "max_neutral_forearm_axis_deviation_mm_per_side": [
+          4.726,
+          4.895
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "Does not remove pre-existing glove overlap during handover or upper sleeve/torso intersections.",
+    "Shoulder cutouts of the optional torso remain.",
+    "The neutral shaft check excludes the actual elbow crease and terminal wrist cuff.",
+    "Only the documented default and one adjusted seat fit received the dense surface audit; broad native fit tests also pass, but arbitrary fit combinations are not collision-free guarantees."
+  ],
+  "validation": {
+    "native_wheel_driver_tests_passed": 8,
+    "neutral_contour_tests_passed": 4,
+    "dense_native_poses": 3844,
+    "pose_timing_unchanged": true,
+    "new_runtime_cost": "No new shader, joint, draw call or per-frame operation; rest mesh and existing skin weights changed offline."
+  }
+}

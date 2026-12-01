@@ -1,7 +1,7 @@
 {
   "file": "ascher-artura.agd",
   "bytes": 24627576,
-  "sha256": "38583dc32ab6475cacff0795af29792c4b6d476ef64dc070f85e86f56e282852",
+  "sha256": "78b59dfdd0774c344a508aeed6e5eb29020a52b38a78b15478737e7488c86b5b",
   "format": 5,
   "vertices": 81354,
   "triangles": 101093,
@@ -9,8 +9,8 @@
   "frames": 241,
   "authoredWidthMeters": 0.3,
   "calibration": "rigid two-bone arms; independent metric seated body",
-  "releaseAngleDegrees": 70,
-  "takeoverAngleDegrees": 90,
+  "releaseAngleDegrees": 160.0,
+  "takeoverAngleDegrees": 187.0,
   "parts": [
     {
       "name": "Arms - visibility independent",
@@ -44,8 +44,18 @@
     }
   ],
   "maxReachExcessMm": 0,
-  "maxWristFlexDegrees": 44.98120457164321,
-  "maxNeighbourElbowStepMm": 55.71078450946191,
+  "maxWristFlexDegrees": 44.908708943792696,
+  "maxWristSideBendDegrees": 44.45788005652269,
+  "maxWristSagittalBendDegrees": 44.45925800151474,
+  "maxNeighbourElbowStepMm": 59.161046191618844,
   "palmAnchorRootRollLimitDegrees": 24,
-  "freeHandRootRollLimitDegrees": 35
+  "freeHandPalmRollLimitDegrees": 35,
+  "upperArmLengthsMeters": [
+    0.22761462316555095,
+    0.22761462316555095
+  ],
+  "forearmLengthsMeters": [
+    0.2263152894899289,
+    0.2263152894899289
+  ]
 }

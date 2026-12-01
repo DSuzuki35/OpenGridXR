@@ -486,6 +486,30 @@ struct Host {
             return;
         }
         unsigned slot = unsigned(rawSlot);
+        if(op=="wheelUltraLink") {
+            if(!channel.lock()){retryCommand=true;return;}
+            auto& s=channel.data()->slots[slot];
+            if(s.enabled && s.wheelUltraLink && s.wheelDevice==7 && c.text("wheelModel")==s.wheelModel.data()) {
+                s.ultraLink={};
+                if(c.boolean("available")) {
+                    s.ultraLink.sampledTick=GetTickCount64();
+                    for(unsigned ring=0;ring<3;ring++) {
+                        auto& target=s.ultraLink.encoders[ring];const auto suffix=std::to_string(ring);
+                        target.enabled=c.boolean(("enabled"+suffix).c_str());
+                        target.mode=unsigned(c.number(("mode"+suffix).c_str(),0));
+                        target.count=unsigned(c.number(("count"+suffix).c_str(),0));
+                        std::string decoded;
+                        for(unsigned index=0;index<8;index++) {
+                            og::wheel_ultralink_text(c.text(("name"+suffix+std::to_string(index)).c_str()),decoded,64);
+                            std::copy(decoded.begin(),decoded.end(),target.names[index].begin());
+                        }
+                        og::wheel_ultralink_text(c.text(("value"+suffix).c_str()),decoded,32);
+                        std::copy(decoded.begin(),decoded.end(),target.value.begin());
+                    }
+                }
+            }
+            channel.unlock();return;
+        }
         if (op=="wheelLights") {
             if(!channel.lock()){retryCommand=true;return;}
             auto& s=channel.data()->slots[slot];
@@ -582,6 +606,7 @@ struct Host {
             channel.data()->invalidatePresentation();
             auto &s = channel.data()->slots[slot];
             s.wheelModel.fill(0); s.wheelDevice=s.wheelLights=s.wheelScreen=0; s.wheelLightTick=0;
+            s.wheelUltraLink=0;s.ultraLink={};
             s.wheelAmbientLight = 0;
             s.driverEnabled = s.driverGloveTheme = s.driverSuitTheme = s.driverTorso = s.driverLegs = 0;
             s.driverSeatHeight = s.driverSeatDistance = s.driverTorsoLean = s.driverKneeHeight = 0;
@@ -649,6 +674,7 @@ struct Host {
                     s.wheelDevice=unsigned(c.number("wheelDevice",0));
                     s.wheelScreen=c.boolean("wheelScreen");
                     s.wheelLights=s.wheelDevice && c.boolean("wheelLights");
+                    s.wheelUltraLink=s.wheelDevice==7 && c.boolean("wheelUltraLink");
                     s.wheelAmbientLight = static_cast<float>(c.number("wheelAmbientLight", 0));
                     s.driverEnabled = c.boolean("driverEnabled");
                     s.driverGloveTheme = static_cast<std::uint32_t>(c.number("driverGloveTheme", 0));

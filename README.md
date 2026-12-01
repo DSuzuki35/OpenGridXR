@@ -12,13 +12,15 @@ A Windows OpenXR toolkit for **iRacing** and **Le Mans Ultimate**. Place a wheel
 
 If you run into an issue, feel free to clone or fork the repository, open it with your favorite AI coding tool, and ask it to investigate and fix the problem. Review and test the changes, then submit a pull request with a short explanation and your test results. See [Contributing](CONTRIBUTING.md) for build instructions. A reply or merge is not guaranteed.
 
-## Version 1.2.2
+## Try 1.3.0-beta.1
 
-The latest release adds:
+The new [beta installer](https://github.com/DSuzuki35/OpenGridXR/releases/tag/v1.3.0-beta.1) adds:
 
-- **OpenGrid XR Lights:** SimHub LED effects for all six virtual wheels without connected hardware. [Setup](docs/simhub-virtual.md)
-- **Assign steering axis:** follow your wheelbase directly, with inversion and adjustable steering lock (900° by default). [Setup](docs/steering-wheels.md#use-your-wheelbase-directly)
-- **Fit your driver:** adjust the seat, shoulders, torso and legs; save the fit per car. [Controls](docs/driver-test.md#fit-the-seat-and-body)
+- **GSI Artemis and X29+:** detailed materials, sharper encoders and 2048-pixel rendering per eye. Models supplied by Gomez Sim Industries. [Preview and setup](docs/steering-wheels.md)
+- **Artemis UltraLink:** live mode names in the ring windows and optional colored game values on the knobs. [SimHub setup](docs/simhub-wheel-lights.md)
+- **Improved experimental driver:** fitted grips for both new wheels, smoother joints and corrected sleeve contours. [Controls](docs/driver-test.md#fit-the-seat-and-body)
+
+Choose the **Beta** update channel in Setup, or install manually. Stable users remain on 1.2.2. The higher-resolution wheels use more GPU time and memory; compare frametimes on your system.
 
 **Highly experimental — anatomy is still rather questionable.** Expect clipping and imperfect hand contact or elbows. Disabled by default; benchmark before keeping it on. [Driver setup, limitations and asset credits](docs/driver-test.md)
 

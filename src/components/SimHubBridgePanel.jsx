@@ -31,6 +31,7 @@ export default function SimHubBridgePanel({ disabled = false }) {
   return <Panel title="SimHub bridge" icon={Gamepad2}>
     <p className="panel-description">
       Mirror SimHub LED and button colors on GSI and Ascher Artura Ultimate 3D wheels.
+      Artemis also supports UltraLink mode names and optional property values from GSI Companion.
       Dashboard displays use their SimHub URL separately.
     </p>
     <div aria-live="polite" aria-busy={!!pending}>
@@ -50,11 +51,12 @@ export default function SimHubBridgePanel({ disabled = false }) {
     </div>
     <Note>
       Close SimHub before installing. Afterwards, start SimHub, enable <strong>OpenGrid XR Lights</strong> in Plugins,
-      then enable <strong>Mirror my wheel lights in OpenGrid XR</strong>. Choose Connected wheel for hardware or Virtual wheel for effects without a physical device.
+      then enable <strong>Mirror my wheel lights in OpenGrid XR</strong> for RGB colors. Choose Connected wheel for hardware or Virtual wheel for effects without a physical device.
+      Artemis mode labels use <strong>Sync Artemis encoder labels from GSI Companion</strong> separately.
     </Note>
     <details>
       <summary>Supported wheels and manual installation</summary>
-      <p className="panel-description">GSI Hyper P1, Hyper SL, GXL V2, GT-MAX 32, FPE2 and Ascher Artura Ultimate.</p>
+      <p className="panel-description">GSI Hyper P1, Hyper SL, GXL V2, GT-MAX 32, FPE2, Artemis and Ascher Artura Ultimate. GSI X29+ supports an experimental virtual profile.</p>
       <p className="panel-description">For a restricted SimHub folder, copy oVRlay.SimHubLeds.dll into it manually and approve Windows administrator access if requested.</p>
       <Button icon={FolderOpen} disabled={locked} onClick={() => run('folder', () => api.openSimHubPluginFolder())}>Open bridge files</Button>
     </details>

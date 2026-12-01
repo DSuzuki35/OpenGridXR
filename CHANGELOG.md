@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0-beta.1
+
+- Added GSI Artemis and X29+ from the models supplied by Gomez Sim Industries, with optimized geometry and sharply packed control textures.
+- Added native material shading for these wheels, preserving surface detail, rubber and metal finishes and view-dependent reflections with filtered textures.
+- Increased Artemis and X29+ wheel rendering to 2048 × 2048 per eye, independently of dashboard capture size. Higher-detail main encoders, larger material textures and filtered text improve close-up clarity.
+- Reused render buffers when different wheel resolutions are displayed together; the shared 2048-pixel buffers are released when the last detailed wheel is hidden.
+- Added Artemis dashboard placement and 74-channel SimHub LED mirroring; X29+ has an experimental 45-channel virtual SimHub profile. Direct simOS mirroring and physical X29+ firmware mapping are not available in this build.
+- Added optional Artemis UltraLink mode names and live values from explicitly assigned SimHub properties. Ring labels follow GSI Companion; firmware-specific ring colors are not captured.
+- Improved experimental regripping and pose wrapping beyond a full turn, with individual Artemis and X29+ grips, shared elbow hinges and smoother wrist transitions. Corrected the wavy forearm outline across all built-in drivers while preserving fabric texture.
+
+**Beta:** the driver remains highly experimental, with imperfect anatomy, hand contact and clipping. Higher wheel resolution uses more GPU time and memory; benchmark your own setup. Update **OpenGrid XR Lights** through **Setup → Install SimHub bridge** for the new models and UltraLink forwarding.
+
+Thanks to **Gomez Sim Industries** for the Artemis and X29+ source models. Existing wheel, renderer and driver credits remain in [Third-party notices](THIRD-PARTY-NOTICES.md).
+
 ## 1.2.2
 
 - Added virtual SimHub LED devices for all six built-in wheels, so effects can run without connected wheel hardware. The bridge is now named **OpenGrid XR Lights**; existing plugin and device identities are preserved.

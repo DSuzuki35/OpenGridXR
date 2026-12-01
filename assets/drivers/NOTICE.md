@@ -32,13 +32,23 @@ retain their own licenses; the application's license does not replace them.
 ```
 blender --background --python scripts/cook-driver.py -- --model ascher-artura
 blender --background --python scripts/cook-driver.py -- --model fpe2
+blender --background --python scripts/cook-driver.py -- --model artemis
+blender --background --python scripts/cook-driver.py -- --model x29-plus
 ```
 
 Runtime files are immutable geometry, weights and precomputed steering palettes;
-the five built-in GSI wheels share `fpe2.agd`, while Artura uses its own fit.
-Blender is an authoring dependency only. Handover starts at 70 degrees, the
-other hand takes over at 90 degrees. This is a pose sampler, not physical hand
-tracking. Torso/legs are optional seated meshes, not tracked body parts.
+the original five GSI wheels share `fpe2.agd`, while Artura, Artemis and X29+ each use their own fit.
+Blender is an authoring dependency. The Artura and shared GSI rigs begin
+regripping at 160 degrees. Artemis and X29+ begin at 123 degrees to give the
+crossing arms more room. The incoming fingertips meet the new handle before
+the hand closes, while the outgoing fingers peel away.
+
+For Artemis and X29+, the cook retargets the rest sleeve mesh and bones to
+285 mm upper arms and 242 mm forearms. The offline pose solver considers
+both elbows together, using torso, sleeve and glove bounds to choose between
+reachable bends. Clavicle and upper-torso motion follow the reach while the
+pelvis stays fixed. Runtime samples those authored poses and calibrates seat
+fit. Brief glove and garment intersections can remain during a transfer.
 
 The version 3 cook preserves garment UVs and includes the packed Valve normal
 map after the diffuse atlas. Subdivision is baked into glove and sleeve rest
@@ -69,3 +79,17 @@ Leg length scales the leg segments,
 and knee height changes the seated thigh angle while preserving those lengths.
 Conservative joint support boxes update the shared stereo aperture and depth
 range without streaming vertices or loading new assets during calibration.
+
+Version 6 adds sleeve deformations for Artemis and X29+. The upper arm and
+forearm share an elbow hinge frame. Additional garment joints form a rounded
+crease between the two arm segments and the cuff rotation blends along the
+forearm. The held-hand pose solver considers sideways and forward/backward
+wrist bend independently while preserving the palm anchor. Strong bends can
+still produce visible folds or intersections in the cloth.
+
+All four driver asset families retain the source garment's tapered contour.
+The cook no longer adds periodic radial displacements to the sleeve surface;
+fabric weave, seams and small folds remain in the existing color/normal maps.
+Hand-driven skin weights are confined to the final 55 mm of the cuff instead
+of bending the distal 110 mm of the forearm. This is an offline skin-weight
+and rest-surface correction; steering poses and hand contact timing stay intact.

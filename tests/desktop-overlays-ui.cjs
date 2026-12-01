@@ -5,7 +5,7 @@ const os = require("node:os");
 const http = require("node:http");
 const assert = require("node:assert/strict");
 (async () => {
-  const { hasWheelLights, hasWheelScreen, wheelLightDevice, wheelModels } = await import("../src/spatial-overlays.mjs");
+  const { hasWheelLights, hasWheelScreen, hasWheelDriver, wheelLightDevice, wheelModels } = await import("../src/spatial-overlays.mjs");
   const { build } = await import("vite");
   const fixtureId = path.resolve("tests/__desktop_fixture__.jsx").replaceAll("\\", "/");
   const bundle = await build({ logLevel: "error", plugins: [{ name: "desktop-fixture", resolveId(id) { if (id === "virtual:desktop-fixture") return fixtureId; }, load(id) {
@@ -291,9 +291,24 @@ const assert = require("node:assert/strict");
     }
     for (const model of wheelModels) {
       await modelPicker.selectOption(model.id);
-      assert.equal(await driver.getAttribute("aria-checked"), "true", `${model.name} supports the driver`);
-      assert.equal(await gloves.inputValue(), "2");
-      assert.equal(await suit.inputValue(), "4");
+      const ultraLink=page.getByRole('switch',{name:'Mirror UltraLink labels',exact:true});
+      assert.equal(await ultraLink.count(),model.id==='artemis'?1:0,'UltraLink controls are shown only on Artemis');
+      if(model.id==='artemis') {
+        await ultraLink.click();
+        assert.equal((await state()).spatialOverlays.items[0].wheelUltraLink,true);
+        await page.getByText('Waiting for GSI Companion UltraLink properties',{exact:true}).waitFor();
+        await page.evaluate(id=>{window.fixtureStatus.items=[{id,ultraLinkConnected:true,ultraLinkModes:['BIAS','TC','ABS']}];},(await state()).spatialOverlays.items[0].id);
+        await page.getByText('Receiving UltraLink: BIAS · TC · ABS',{exact:true}).waitFor();
+      }
+      if (hasWheelDriver(model.id)) {
+        assert.equal(await driver.getAttribute("aria-checked"), "true", `${model.name} supports the driver`);
+        assert.equal(await gloves.inputValue(), "2");
+        assert.equal(await suit.inputValue(), "4");
+      } else {
+        assert.equal(await driver.count(), 0, `${model.name} does not offer unfitted hands`);
+        assert.equal((await state()).spatialOverlays.items[0].driverEnabled, false);
+        assert.equal(await page.getByLabel("Wheel display URL (optional)").count(), hasWheelScreen(model.id) ? 1 : 0);
+      }
     }
     await page.getByRole("button",{name:"Import OBJ or binary STL"}).click();
     assert.equal(await modelPicker.inputValue(),"f".repeat(64));

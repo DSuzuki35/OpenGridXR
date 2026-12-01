@@ -829,7 +829,7 @@ struct OverlayRenderer::Impl {
     }
     bool wheel(unsigned slotIndex,const OverlaySlot& config,const XrFrameEndInfo& info,
                const CockpitDepthFrame* depth, ID3D11ShaderResourceView* sceneProbe,float steeringRadians) {
-        if(config.wheelDevice>6) return false;
+        if(config.wheelDevice>og::wheel_names.size()) return false;
         auto& file=wheelFiles[slotIndex];
         if(file.id!=config.wheelModel) {
             const auto end=std::find(config.wheelModel.begin(),config.wheelModel.end(),'\0');
@@ -917,6 +917,8 @@ struct OverlayRenderer::Impl {
             file.driverState=ready?2u:file.driverFitLimited?4u:wheels->driverFailed(slotIndex)?3u:1u;
         } else wheels->forgetDriver(slotIndex);
         ovrlay::MeshEyeParameters params[2]{};
+        const auto wheelLighting=steered_dashboard({{0,0,0,1},{0,0,0}},
+            {config.pivotX,config.pivotY,config.pivotZ},config.steeringTilt,steeringRadians).orientation;
         auto& mask=masks[slotIndex];
         // Stereo projection layers carry one explicit subimage per eye, avoiding
         // runtimes that ignore eyeVisibility on the two wheel quad layers.
@@ -925,13 +927,15 @@ struct OverlayRenderer::Impl {
         // Hands and arms cover more of the eye than the wheel alone. Keep a
         // bounded texel budget without shrinking the controls to a few pixels.
         const bool driverReady=file.driverState==2u;
-        const unsigned pixels=driverReady?1536u:std::clamp(slots[slotIndex].width,256u,1024u);
+        const unsigned pixels=wheel_render_pixels(file.kind,driverReady,slots[slotIndex].width);
         for(unsigned eye=0;eye<2;eye++) {
             const auto& eyePose=depth?depth->eyes[eye].pose:projection->views[eye].pose;
             if(!usablePose(eyePose))return false;
             auto modelToEye=compose(inverse(eyePose),pose);
             auto eyeLocal=inverse(modelToEye).position;
             auto& p=params[eye];
+            p.lightRotation[0]=wheelLighting.x;p.lightRotation[1]=wheelLighting.y;
+            p.lightRotation[2]=wheelLighting.z;p.lightRotation[3]=wheelLighting.w;
             p.eyeLocal[0]=eyeLocal.x;p.eyeLocal[1]=eyeLocal.y;p.eyeLocal[2]=eyeLocal.z;
             p.model[0]=plain.size.width;p.model[1]=config.opacity;
             p.clip[3]=config.wheelScreen && mask.pageView?1.f:0.f;
@@ -977,6 +981,7 @@ struct OverlayRenderer::Impl {
         colors.count=96;colors.sampled_tick_ms=config.wheelLightTick;
         for(unsigned j=0;j<96;j++)std::copy_n(config.wheelRgb.begin()+3*j,3,colors.rgba[j]);
         wheels->setLights(config.wheelLights!=0,colors,GetTickCount64());
+        wheels->setUltraLink(device.Get(),config.wheelUltraLink!=0,config.ultraLink,GetTickCount64());
         for(unsigned eye=0;eye<2;eye++) {
             auto& surface=eye?mask.rightWheel:mask.surface;
             if(!acquireTarget(surface))return false;
@@ -1325,6 +1330,9 @@ void OverlayRenderer::append(const XrFrameEndInfo &info, bool enabled, bool shou
         auto config = sdata;
         const auto configEpoch = d->publishedPresentationEpoch();
         const bool isWheel=config.wheelModel[0]!=0;
+        // The large mutable targets need not survive the ten-second grace
+        // period used to retain immutable meshes for a quick visibility toggle.
+        if(p.wheelWork.renderer && (!isWheel || !config.enabled))p.wheelWork.renderer->releaseDetailedTargets(i);
         if(p.wheelWork.renderer && (wheelRequested || !keepHiddenWheel) && (!isWheel || !config.enabled))p.wheelWork.renderer->forgetModel(i);
         if (((!config.cockpitOcclusion && !isWheel) || !config.enabled || config.opacity <= 0 ||
              slot.sourceRevision != config.sourceRevision) &&

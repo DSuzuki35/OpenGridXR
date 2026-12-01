@@ -654,6 +654,8 @@ export default function SpatialOverlaysPanel({
                 <Range label="Scene lighting on wheel" value={selected.wheelAmbientLight ?? 0}
                   onChange={wheelAmbientLight => edit({wheelAmbientLight})}
                   hint="Track light affects the wheel body in VR. The display and SimHub LEDs keep their colors. Save before starting VR." />
+                {wheelModels.some(w => w.id === selected.wheelModel && w.driver === false) &&
+                  <Note>Hands are not fitted to this model yet. The wheel, steering and lights work independently.</Note>}
                 {hasWheelDriver(selected.wheelModel) && <>
                   <Toggle label="Driver (experimental)" checked={selected.driverEnabled === true}
                     onChange={driverEnabled => edit({ driverEnabled })}
@@ -698,8 +700,19 @@ export default function SpatialOverlaysPanel({
                 {hasWheelLights(selected.wheelModel) && (wheelModels.some(w=>w.id===selected.wheelModel) || !!selected.wheelDevice) && <Toggle
                   label="Mirror SimHub LEDs" checked={selected.wheelLights===true} onChange={wheelLights=>edit({wheelLights})}
                   description="Use the matching connected or virtual device’s colors from the SimHub lights bridge."/>}
-                {hasWheelLights(selected.wheelModel) && selected.wheelLights && <>
-                  <p className="selection-hint" role="status">{selectedStatus?.ledConnected ? "Receiving SimHub LED colors" : (selectedStatus?.ledError || "Waiting for the connected or virtual SimHub device")}</p>
+                {selected.wheelModel === "artemis" && <Toggle label="Mirror UltraLink labels"
+                  checked={selected.wheelUltraLink === true} onChange={wheelUltraLink => edit({ wheelUltraLink })}
+                  description="Show your configured mode names in the ring windows. Optional game values appear in color directly on the center of each knob." />}
+                {selected.wheelModel === "artemis" && selected.wheelUltraLink && <>
+                  <p className="selection-hint" role="status" style={{overflowWrap:'anywhere'}}>
+                    {selectedStatus?.ultraLinkConnected ? `Receiving UltraLink: ${selectedStatus.ultraLinkModes?.filter(Boolean).join(' · ') || 'no named mode active'}` : selectedStatus?.ledError || 'Waiting for GSI Companion UltraLink properties'}
+                  </p>
+                  <p className="panel-description">Select Artemis in GSI Companion. In <strong>OpenGrid XR Lights → Artemis UltraLink labels and optional values</strong>, enable label sync and assign optional SimHub value properties to your modes. Missing values leave the knob center blank.</p>
+                </>}
+                {hasWheelLights(selected.wheelModel) && (selected.wheelLights || selected.wheelUltraLink) && <>
+                  {wheelModels.some(w => w.id === selected.wheelModel && w.virtualLightsOnly) &&
+                    <Note>X29+ uses an experimental virtual SimHub profile. Choose Virtual wheel for X29+ in OpenGrid XR Lights; the older X29 device profile has a different LED layout.</Note>}
+                  {selected.wheelLights && <p className="selection-hint" role="status">{selectedStatus?.ledConnected ? "Receiving SimHub LED colors" : (selectedStatus?.ledError || "Waiting for the connected or virtual SimHub device")}</p>}
                   <details>
                     <summary>Set up SimHub wheel lights</summary>
                     <p>Use <strong>Setup → Install SimHub bridge</strong> with SimHub closed, then restart SimHub and enable <strong>OpenGrid XR Lights</strong>.</p>

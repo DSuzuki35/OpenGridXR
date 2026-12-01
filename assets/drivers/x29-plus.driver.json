@@ -1,0 +1,62 @@
+{
+  "file": "x29-plus.agd",
+  "bytes": 24882160,
+  "sha256": "df15b70a6dec6fb5dfc417956c94111c45964427e38754a1209648fe6da417a5",
+  "format": 6,
+  "vertices": 81354,
+  "triangles": 101093,
+  "joints": 112,
+  "frames": 241,
+  "authoredWidthMeters": 0.29136555,
+  "calibration": "rigid two-bone arms; independent metric seated body",
+  "releaseAngleDegrees": 123.0,
+  "takeoverAngleDegrees": 169.0,
+  "parts": [
+    {
+      "name": "Arms - visibility independent",
+      "part": 1,
+      "firstIndex": 0,
+      "indexCount": 61824
+    },
+    {
+      "name": "Left racing glove - Valve BSD3 source",
+      "part": 0,
+      "firstIndex": 61824,
+      "indexCount": 88182
+    },
+    {
+      "name": "Legs - visibility independent",
+      "part": 3,
+      "firstIndex": 150006,
+      "indexCount": 49014
+    },
+    {
+      "name": "Right racing glove - Valve BSD3 source",
+      "part": 0,
+      "firstIndex": 199020,
+      "indexCount": 88182
+    },
+    {
+      "name": "Torso - visibility independent",
+      "part": 2,
+      "firstIndex": 287202,
+      "indexCount": 16077
+    }
+  ],
+  "maxReachExcessMm": 0,
+  "maxWristFlexDegrees": 44.0488530140852,
+  "maxWristSideBendDegrees": 38.025497407988524,
+  "maxWristSagittalBendDegrees": 41.095080877821445,
+  "maxNeighbourElbowStepMm": 48.400853951966056,
+  "palmAnchorRootRollLimitDegrees": 36,
+  "freeHandPalmRollLimitDegrees": 36,
+  "upperArmLengthsMeters": [
+    0.2850000024881771,
+    0.2850000024881771
+  ],
+  "forearmLengthsMeters": [
+    0.24200000734910482,
+    0.24200000734910482
+  ],
+  "maxElbowHingeAxisErrorDegrees": 2.1933841457592896e-05
+}

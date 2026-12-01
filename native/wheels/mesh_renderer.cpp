@@ -3,6 +3,10 @@
 #include <wrl/client.h>
 #include <d3dcompiler.h>
 #include <algorithm>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <io.h>
@@ -11,6 +15,8 @@
 #include <vector>
 #include "mesh_post_shader.h"
 #include "led_color.h"
+#include "wheel_material_mips.hpp"
+#include "wheel_label_mips.hpp"
 #include "../include/wheel_model.hpp"
 
 namespace ovrlay {
@@ -33,15 +39,22 @@ cbuffer Parameters : register(b0) {
     float4 row0; float4 row1; float4 row2;
     float4 eyeLocal; float4 aperture; float4 fov; float4 rectangle;
     float4 depth; float4 model; float4 clipping;
-    float4 effects; float4 body; float4 target; float4 probeUv;
+    float4 effects; float4 body; float4 target; float4 probeUv; float4 lightRotation;
 };
 cbuffer Lights : register(b1) {
     float4 lightColors[96]; float4 ringCenters[17]; float4 lightOptions;
 };
+#ifndef DRIVER
+cbuffer Labels : register(b3) { float4 labelSelection; float4 labelCounts; };
+Texture2D<float4> ringNames : register(t6);
+Texture2D<float4> capLabels : register(t7);
+SamplerState labelSampler : register(s1);
+#endif
 #ifdef DRIVER
 Texture2DArray<float4> atlas : register(t0);
 #else
 Texture2D<float4> atlas : register(t0);
+Texture2D<float4> materialMap : register(t5);
 #endif
 Texture2D<float4> screenPage : register(t2);
 Texture2D<float4> sceneProbe : register(t3);
@@ -50,7 +63,11 @@ Texture2DArray<float> sceneDepth : register(t1);
 Texture2DArray<float4> driverNormal : register(t4);
 #endif
 SamplerState linearSampler : register(s0);
-struct Input { float3 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float lightGroup : TEXCOORD1; };
+struct Input { float3 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float lightGroup : TEXCOORD1;
+#ifdef TANGENT_FRAME
+    float4 tangent : TANGENT;
+#endif
+};
 #ifndef SHADING_FREQUENCY
 #define SHADING_FREQUENCY sample
 #endif
@@ -58,6 +75,7 @@ struct Varying { float4 position : SV_Position; SHADING_FREQUENCY float2 uv : TE
                  SHADING_FREQUENCY float3 eye : TEXCOORD1; SHADING_FREQUENCY float3 normal : TEXCOORD2;
                  SHADING_FREQUENCY float2 localXY : TEXCOORD3; nointerpolation uint lightGroup : TEXCOORD4;
                  SHADING_FREQUENCY float localDistance : TEXCOORD5;
+                 SHADING_FREQUENCY float4 tangent : TEXCOORD8;
 #ifdef DRIVER
                  float3 driverPosition : TEXCOORD6; float3 driverView : TEXCOORD7;
 #endif
@@ -74,6 +92,11 @@ Varying vs(Input input) {
     o.uv=input.uv; o.normal=input.normal;
     o.localXY=input.position.xy; o.lightGroup=(uint)input.lightGroup;
     o.localDistance=w;
+#ifdef TANGENT_FRAME
+    o.tangent=input.tangent;
+#else
+    o.tangent=float4(1,0,0,1);
+#endif
 #ifdef DRIVER
     o.driverPosition=p; o.driverView=eyeLocal.xyz-p;
 #endif
@@ -170,11 +193,64 @@ float3 groupMean(uint ring) {
     float3 color=0;[unroll] for(uint i=0;i<5;++i) if(i<count) color+=lightColors[first+i].rgb;
     return color/max(count,1);
 }
+#ifndef DRIVER
+float3 materialNormal(float2 encoded,float3 geometric) {
+    float2 f=encoded*2-1;
+    float3 n=float3(f,1-abs(f.x)-abs(f.y));
+    n.xy+=float2(n.x>=0?-1:1,n.y>=0?-1:1)*saturate(-n.z);
+    n=normalize(n);
+    // Thin or overlapping CAD UV islands can cross atlas texels. Reject a
+    // detail normal outside the surface hemisphere instead of making a fleck.
+    return normalize(lerp(geometric,n,smoothstep(.15,.70,dot(geometric,n))));
+}
+float3 materialColor(float3 albedo,float ao,float4 surface,Varying input) {
+    float3 n=normalize(input.normal);
+    if(lightOptions.y>=8) {
+        float3 t=normalize(input.tangent.xyz-n*dot(n,input.tangent.xyz));
+        float3 b=cross(n,t)*input.tangent.w;
+        float2 xy=surface.rg*2-1;
+        n=normalize(t*xy.x+b*xy.y+n*sqrt(saturate(1-dot(xy,xy))));
+    } else n=materialNormal(surface.rg,n);
+    float3 v=normalize(float3(eyeLocal.xy-input.localXY*model.x,input.localDistance));
+    // CAD shells are rendered two-sided. Shade the visible side rather than
+    // feeding a negative N.V into Fresnel (which paints reverse faces white).
+    if(dot(n,v)<0)n=-n;
+    // Keep light fixed to the cockpit while geometry turns under it.
+    n+=2*cross(lightRotation.xyz,cross(lightRotation.xyz,n)+lightRotation.w*n);
+    v+=2*cross(lightRotation.xyz,cross(lightRotation.xyz,v)+lightRotation.w*v);
+    float rough=clamp(surface.b,.12,.95),metal=saturate(surface.a);
+    float3 f0=lerp(.04.xxx,albedo,metal);
+    float3 reflected=reflect(-v,n);
+    float nv=saturate(dot(n,v));
+    float3 fresnel=f0+(max((1-rough).xxx,f0)-f0)*pow(1-nv,5);
+    // Broad neutral cockpit reflections, evaluated analytically. The original
+    // material maps control the lobe width; no environment capture/readback.
+    // A dark cockpit with broad light openings, rather than an illuminated
+    // hemisphere: grazing Fresnel must not trace every bevel in bright white.
+    // Finite lobes avoid the pinprick highlights from punctual GGX lights.
+    float spread=.035+.55*rough*rough;
+    float left=exp2((dot(reflected,normalize(float3(-.55,.65,.75)))-1)*1.442695/spread);
+    float right=exp2((dot(reflected,normalize(float3(.8,.20,.55)))-1)*1.442695/(spread*.8));
+    float top=exp2((dot(reflected,normalize(float3(.1,.92,.3)))-1)*1.442695/(spread*1.5));
+    float environment=.025+2.0*left+.75*right+.35*top;
+    float diffuse=.16+.55*saturate(dot(n,normalize(float3(-.4,.65,1))))+.20*saturate(dot(n,normalize(float3(.8,.15,.45))));
+    float3 color=albedo*(1-metal)*diffuse*ao+fresnel*environment*lerp(ao,1,.2);
+    // Soft cockpit bounce uses normal-incidence reflectance, never a grazing
+    // Fresnel floor; dark rubber stays legible without outlining every edge.
+    color+=f0*float3(.23,.26,.30)*lerp(ao,1,.15);
+    return color;
+}
+#endif
+)hlsl"
+R"hlsl(
 float4 shaded(Varying input,out float3 emission) {
 #ifdef DRIVER
     float4 rgba=atlas.Sample(linearSampler,driverTextureUv(input));
 #else
     float4 rgba=atlas.Sample(linearSampler,input.uv);
+    bool pbr=lightOptions.y>=4;
+    float ao=rgba.a;
+    if(pbr) rgba.a=1;
 #endif
     emission=0;
     // Display UVs address the dashboard page rather than the model atlas.
@@ -215,12 +291,57 @@ float4 shaded(Varying input,out float3 emission) {
     }
     rgba.rgb=casingColor(rgba.rgb,input.localXY);
 #else
+    float3 surfaceColor=rgba.rgb;
+    [branch] if(pbr && input.lightGroup!=200)
+        surfaceColor=materialColor(rgba.rgb,ao,materialMap.Sample(linearSampler,input.uv),input);
     if(input.lightGroup==200) {
         clip(clipping.w-.5);
         float4 page=screenPage.Sample(linearSampler,input.uv);
         rgba=float4(page.rgb,1);
     } else if(input.lightGroup>200) {
-        if(lightOptions.x>.5) rgba.rgb=lightColors[input.lightGroup-201].rgb;
+        uint index=input.lightGroup-201;
+        bool liveLabel=lightOptions.w==7 && index>=24 && index<48 &&
+            (((uint)labelSelection.x & (1u<<((index-24)/8)))!=0);
+        if(lightOptions.x>.5 || liveLabel) {
+            float3 color=lightOptions.x>.5?lightColors[index].rgb:float3(.58,.62,.68);
+            // New CAD wheels tag complete printed controls. Preserve the ink
+            // and dark substrate instead of replacing every texel with RGB.
+            bool authoredInk=(lightOptions.w==7 && index<48) ||
+                (lightOptions.w==8 && (index<14 || index>=37));
+            float mask=authoredInk?sqrt(saturate(max(rgba.r,max(rgba.g,rgba.b)))):1;
+            if(liveLabel) {
+                uint ring=(index-24)/8,sector=(index-24)%8;
+                float angle=sector*.7853981634;
+                float2 radial=float2(sin(angle),cos(angle)),along=float2(cos(angle),-sin(angle));
+                // Front-sector centres from the supplied CAD mesh. The wheel
+                // face tilts backward, so its projected ring is slightly oval.
+                float2 center=float2((float(ring)-1)*.04031,ring==1?-.043133:-.038910);
+                float2 offset=input.localXY*.2894436-center-radial*float2(.01499,.01458);
+                float2 labelUv=float2(dot(offset,along)/.0104+.5,.5-dot(offset,radial)/.0052);
+                // Replace only the printed front patch. Keep the original
+                // bevel/edge coverage and casing outside this small region.
+                if(input.normal.z>.75) {
+                    float2 boundedUv=clamp(labelUv,.01,.99);
+                    float2 atlasUv=float2((ring+boundedUv.x)/3,(sector+boundedUv.y)/8);
+                    mask=ringNames.Sample(labelSampler,atlasUv).r;
+                    // The original glyphs are baked into the CAD albedo;
+                    // neutralize that substrate too, so no ghost legend remains.
+                    surfaceColor=.02.xxx;
+                    if(uint(labelSelection[ring+1])==sector+1) {
+                        // A dark underline is readable with both white and
+                        // colored LEDs, without inventing firmware RGB colors.
+                        if(labelUv.y>.73 && labelUv.y<.79 && abs(labelUv.x-.5)<.22)mask=0;
+                    }
+                    if(sector>=uint(labelCounts[ring]))color*=.18;
+                }
+            }
+            if(lightOptions.w>=7) {
+                emission=color*mask;
+                // A zero/stale LED frame extinguishes the light, not the
+                // physical cap and its printed artwork.
+                rgba.rgb=casingColor(pbr?surfaceColor*.10:rgba.rgb*.12*lighting,input.localXY)+emission;
+            } else rgba.rgb=color;
+        } else if(pbr) rgba.rgb=casingColor(surfaceColor,input.localXY);
     } else if(input.lightGroup>=101) {
         float3 original=rgba.rgb;
         if(lightOptions.x>.5) {
@@ -254,7 +375,25 @@ float4 shaded(Varying input,out float3 emission) {
         // SimHub's hardware color already includes the requested brightness.
         rgba.rgb=color*(input.lightGroup>=69 ? effects.w : effects.x);emission=rgba.rgb;
     } else if(input.lightGroup) rgba.rgb*=lighting;
-    else rgba.rgb=casingColor(rgba.rgb*lighting,input.localXY);
+    else rgba.rgb=casingColor(pbr?surfaceColor:rgba.rgb*lighting,input.localXY);
+    [branch] if(lightOptions.w==7 && labelSelection.x>0 && input.lightGroup==0) {
+        // Decal directly on the existing recessed knob cap. Source CAD has
+        // a 12.33-degree tilted front plane; no floating plaque, extra mesh,
+        // depth bias or draw call is introduced for these small numbers.
+        float3 position=float3(input.localXY,(eyeLocal.z-input.localDistance)/model.x)*.2894436;
+        uint ring=uint(clamp(round(position.x/.04031)+1,0,2));
+        float2 center=float2((float(ring)-1)*.04031,ring==1?-.040183:-.035960);
+        float2 valueUv=(position.xy-center)/float2(.0064,-.0036)+.5;
+        float capPlane=dot(position,float3(0,.2135,.9769));
+        if(((uint)labelSelection.x & (1u<<ring)) && abs(capPlane-.0226765)<.00012 &&
+           all(valueUv>=0) && all(valueUv<=1)) {
+            float ink=capLabels.Sample(labelSampler,float2((ring+valueUv.x)/3,valueUv.y)).r;
+            uint channel=24+ring*8+uint(labelSelection[ring+1])-1;
+            float3 color=lightColors[channel].rgb;
+            if(lightOptions.x<.5 || max(color.r,max(color.g,color.b))<.025)color=float3(.12,.48,.62);
+            rgba.rgb=lerp(rgba.rgb,casingColor(color,input.localXY),ink);
+        }
+    }
     #endif
     rgba.a*=model.y;
     emission*=rgba.a;
@@ -292,6 +431,7 @@ Emission psEmission(Varying input) {
 }
 
 #include "driver_asset.inl"
+#include "wheel_labels.inl"
 
 bool MeshTargets::prepare(ID3D11Device* device,uint32_t w,uint32_t h,bool bloom,bool masks,uint32_t sampleCount) noexcept {
     if(width!=w || height!=h || samples!=sampleCount) {
@@ -344,10 +484,10 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         auto bytes=_ftelli64(file);
         if(bytes<32 || bytes>128*1024*1024 || _fseeki64(file,0,SEEK_SET)!=0) return false;
         Header h{}; if(std::fread(&h,1,sizeof(h),file)!=sizeof(h)) return false;
-        if(std::memcmp(h.magic,"AGMESH1\0",8) || (h.version!=1 && h.version!=2 && h.version!=3 && h.version!=4 && h.version!=5) || h.reserved ||
+        if(std::memcmp(h.magic,"AGMESH1\0",8) || h.version<1 || h.version>7 || h.reserved ||
            !h.vertices || h.vertices>1000000 || !h.indices || h.indices>3000000 || h.indices%3 ||
            !h.width || !h.height || h.width>4096 || h.height>4096) return false;
-        uint64_t expected=32+uint64_t(h.vertices)*(h.version==1?sizeof(LegacyVertex):sizeof(MeshVertex))+uint64_t(h.indices)*4+uint64_t(h.width)*h.height*4;
+        uint64_t expected=32+uint64_t(h.vertices)*(h.version==1?sizeof(LegacyVertex):sizeof(MeshVertex))+uint64_t(h.indices)*4+uint64_t(h.width)*h.height*(h.version>=6?8:4)+(h.version==7?uint64_t(h.vertices)*16:0);
         if(expected!=uint64_t(bytes)) return false;
         std::vector<MeshVertex> v(h.vertices); std::vector<uint32_t> ix(h.indices);
         std::vector<uint8_t> pixels(size_t(h.width)*h.height*4);
@@ -356,7 +496,24 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
             if(std::fread(legacy.data(),sizeof(LegacyVertex),legacy.size(),file)!=legacy.size()) return false;
             for(size_t i=0;i<legacy.size();++i) std::memcpy(&v[i],&legacy[i],sizeof(LegacyVertex));
         } else if(std::fread(v.data(),sizeof(MeshVertex),v.size(),file)!=v.size()) return false;
-        if(std::fread(ix.data(),4,ix.size(),file)!=ix.size() || std::fread(pixels.data(),1,pixels.size(),file)!=pixels.size()) return false;
+        if(std::fread(ix.data(),4,ix.size(),file)!=ix.size()) return false;
+        std::vector<std::array<float,4>> tangentData;
+        if(h.version==7) {
+            tangentData.resize(h.vertices);
+            if(std::fread(tangentData.data(),16,tangentData.size(),file)!=tangentData.size())return false;
+            for(size_t i=0;i<tangentData.size();++i) {
+                const auto& t=tangentData[i];float norm=0,dot=0;
+                for(unsigned a=0;a<4;++a)if(!std::isfinite(t[a]))return false;
+                for(unsigned a=0;a<3;++a){norm+=t[a]*t[a];dot+=t[a]*v[i].normal[a];}
+                if(norm<.99f || norm>1.01f || std::abs(dot)>.02f || std::abs(t[3])!=1.f)return false;
+            }
+        }
+        if(std::fread(pixels.data(),1,pixels.size(),file)!=pixels.size())return false;
+        std::vector<uint8_t> materials;
+        if(h.version>=6) {
+            materials.resize(pixels.size());
+            if(std::fread(materials.data(),1,materials.size(),file)!=materials.size())return false;
+        }
         float ringMin[kRingCount][2],ringMax[kRingCount][2]; bool ringUsed[kRingCount]{};
         for(uint32_t r=0;r<kRingCount;++r) for(int a=0;a<2;++a) {ringMin[r][a]=1e10f;ringMax[r][a]=-1e10f;}
         for(int axis=0;axis<3;++axis) { minimum[axis]=1e10f; maximum[axis]=-1e10f; }
@@ -373,7 +530,7 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
             uint32_t group=uint32_t(p.lightGroup);
             taggedLights=taggedLights || group!=0;
             bool icon=h.version>=3 && group>=(h.version>=4?101u:121u) && group<=165 && (group-101)%4==0;
-            bool custom = h.version==5 && group>=200 && group<=296;
+            bool custom = h.version>=5 && group>=200 && group<=296;
             if(group && !icon && !custom && !((group>=69 && group<=(h.version>=4?kModelLightCount:kLightCount)) || (group<=65 && (group-1)%4==0))) return false;
             if(group && group<=65) {
                 uint32_t ring=(group-1)/4; ringUsed[ring]=true;
@@ -406,6 +563,7 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
                 float x=float(j&1),y=float(j>>1);
                 v.push_back({{scr.x+(x-.5f)*scr.w,scr.y+(.5f-y)*scr.h,scr.z+.00167f},
                     {0,0,1},{x,y},200});
+                if(h.version==7)tangentData.push_back({1,0,0,1});
             }
             for(unsigned j:{0u,1u,2u,1u,3u,2u}) ix.push_back(first+j);
         }
@@ -428,10 +586,29 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         if(FAILED(device->CreateBuffer(&bd,&initial,vertices.put()))) return false;
         bd.ByteWidth=UINT(ix.size()*4);bd.BindFlags=D3D11_BIND_INDEX_BUFFER;initial.pSysMem=ix.data();
         if(FAILED(device->CreateBuffer(&bd,&initial,indices.put()))) return false;
-        D3D11_TEXTURE2D_DESC td{};td.Width=h.width;td.Height=h.height;td.MipLevels=td.ArraySize=1;
+        if(h.version==7) {
+            bd.ByteWidth=UINT(tangentData.size()*16);bd.BindFlags=D3D11_BIND_VERTEX_BUFFER;initial.pSysMem=tangentData.data();
+            if(FAILED(device->CreateBuffer(&bd,&initial,tangents.put())))return false;
+        }
+        const auto albedoMips=h.version>=6?wheelMaterialMips(pixels,h.width,h.height,WheelAtlasKind::AlbedoAO):std::vector<WheelMipLevel>{};
+        const auto materialMips=h.version>=6?wheelMaterialMips(materials,h.width,h.height,h.version==7?WheelAtlasKind::TangentRoughMetal:WheelAtlasKind::NormalRoughMetal):std::vector<WheelMipLevel>{};
+        auto subresources=[&](const std::vector<uint8_t>& base,const std::vector<WheelMipLevel>& levels) {
+            std::vector<D3D11_SUBRESOURCE_DATA> data;
+            data.reserve(levels.size()+1);
+            data.push_back({base.data(),h.width*4,0});
+            for(const auto& level:levels)data.push_back({level.pixels.data(),level.width*4,0});
+            return data;
+        };
+        const auto albedoData=subresources(pixels,albedoMips);
+        D3D11_TEXTURE2D_DESC td{};td.Width=h.width;td.Height=h.height;td.MipLevels=UINT(albedoData.size());td.ArraySize=1;
         td.Format=DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-        initial={pixels.data(),h.width*4,0};
-        if(FAILED(device->CreateTexture2D(&td,&initial,atlas.put())) || FAILED(device->CreateShaderResourceView(atlas.get(),nullptr,atlasView.put()))) return false;
+        if(FAILED(device->CreateTexture2D(&td,albedoData.data(),atlas.put())) || FAILED(device->CreateShaderResourceView(atlas.get(),nullptr,atlasView.put()))) return false;
+        if(h.version>=6) {
+            td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+            const auto materialData=subresources(materials,materialMips);
+            if(FAILED(device->CreateTexture2D(&td,materialData.data(),material.put())) ||
+               FAILED(device->CreateShaderResourceView(material.get(),nullptr,materialView.put())))return false;
+        }
         indexCount=uint32_t(ix.size());return true;
     } catch(...) {indexCount=0;return false;}
 }
@@ -458,6 +635,14 @@ bool MeshRenderer::initializePipeline(ID3D11Device* device) noexcept {
         ok=ok && SUCCEEDED(device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,vertex.put())) &&
            SUCCEEDED(device->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,pixel.put())) &&
            SUCCEEDED(device->CreateInputLayout(elements,4,vs->GetBufferPointer(),vs->GetBufferSize(),layout.put()));
+        D3D11_INPUT_ELEMENT_DESC tangentElements[5]{};
+        std::copy_n(elements,4,tangentElements);
+        tangentElements[4]={"TANGENT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,1,0,D3D11_INPUT_PER_VERTEX_DATA,0};
+        D3D_SHADER_MACRO tangentMacros[]={{"TANGENT_FRAME","1"},{nullptr,nullptr}};
+        vs.reset();errors.reset();
+        ok=ok && SUCCEEDED(compile(shader,sizeof(shader)-1,"OpenGridWheelTangents",tangentMacros,nullptr,"vs","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,vs.put(),errors.put())) &&
+            SUCCEEDED(device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,tangentVertex.put())) &&
+            SUCCEEDED(device->CreateInputLayout(tangentElements,5,vs->GetBufferPointer(),vs->GetBufferSize(),tangentLayout.put()));
         auto buildPixel=[&](const char* text,size_t length,const char* entry,Com<ID3D11PixelShader>& output) {
             ps.reset();errors.reset();
             return compile && SUCCEEDED(compile(text,length,"oVRlayBloom",nullptr,nullptr,entry,"ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,ps.put(),errors.put())) &&
@@ -484,6 +669,9 @@ bool MeshRenderer::initializePipeline(ID3D11Device* device) noexcept {
         if(FAILED(device->CreateBuffer(&bd,nullptr,constants.put()))) return false;
         bd.ByteWidth=sizeof(MeshLightsParameters);
         if(FAILED(device->CreateBuffer(&bd,nullptr,lightConstants.put()))) return false;
+        bd.ByteWidth=32;
+        if(FAILED(device->CreateBuffer(&bd,nullptr,labelConstants.put()))) return false;
+        labels=std::make_shared<WheelLabels>();
         D3D11_SAMPLER_DESC sd{}; sd.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD=D3D11_FLOAT32_MAX;
         samples=4;
         for(auto format:{DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_D32_FLOAT,DXGI_FORMAT_R32G32_FLOAT}) {
@@ -497,6 +685,10 @@ bool MeshRenderer::initializePipeline(ID3D11Device* device) noexcept {
         D3D11_DEPTH_STENCIL_DESC dd{}; dd.DepthEnable=TRUE; dd.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc=D3D11_COMPARISON_LESS;
         ok=SUCCEEDED(device->CreateSamplerState(&sd,sampler.put())) && SUCCEEDED(device->CreateRasterizerState(&rd,rasterizer.put())) &&
            SUCCEEDED(device->CreateDepthStencilState(&dd,depthState.put())) && SUCCEEDED(device->CreateDeferredContext(0,deferred.put()));
+        // Only the tiny live text patches need angled-coverage filtering;
+        // the general wheel/driver sampler keeps its existing cost.
+        sd.Filter=D3D11_FILTER_ANISOTROPIC;sd.MaxAnisotropy=4;
+        ok=ok && SUCCEEDED(device->CreateSamplerState(&sd,labelSampler.put()));
         dd.DepthEnable=FALSE;dd.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
         ok=ok && SUCCEEDED(device->CreateDepthStencilState(&dd,noDepthState.put()));
         pipelineReady=ok;
@@ -507,7 +699,10 @@ bool MeshRenderer::initializePipeline(ID3D11Device* device) noexcept {
 
 bool MeshRenderer::selectModel(ID3D11Device* device,unsigned slot,const std::wstring& path,unsigned kind,unsigned deviceKind) noexcept {
     driver=nullptr;
-    if(slot>=15 || deviceKind>6 || kind>og::wheel_names.size() || !pipelineReady) return false;
+    if(slot>=15 || deviceKind>og::wheel_names.size() || kind>og::wheel_names.size() || !pipelineReady) return false;
+    const unsigned authoredKind=kind;activeSlot=slot;activeKind=kind;
+    targetCache.useDetailed(slot,kind==7 || kind==8);
+    if(labels && kind!=7)labels->slots[slot]={};
     try {
         active=models.select(slot,path,[&] {
             return std::async(std::launch::async,[retained=Microsoft::WRL::ComPtr<ID3D11Device>(device),path,kind] {
@@ -528,14 +723,14 @@ bool MeshRenderer::selectModel(ID3D11Device* device,unsigned slot,const std::wst
     // Other models' physical group/index allocations are verified, but their
     // individual angular wiring is not. Show each whole control's exact mean
     // instead of assigning unverified per-LED positions. P1 keeps its sectors.
-    lights.options[3]=kind==1?0.f:1.f;return true;
+    lights.options[3]=authoredKind>=7?float(authoredKind):kind==1?0.f:1.f;return true;
 }
 
 void MeshRenderer::setLights(bool enabled,const ModelLightsFrame& frame,uint64_t now) noexcept {
     lightsNeedUpload=true;
     coloredLights=false;
     lights.options[0]=enabled?1.0f:0.0f;
-    lights.options[1]=frame.ring_rotation<=3?float(frame.ring_rotation):0;
+    lights.options[1]=(frame.ring_rotation<=3?float(frame.ring_rotation):0)+(active && active->materialView?(active->tangents?8.f:4.f):0.f);
     std::memset(lights.colors,0,sizeof(lights.colors));
     if(!enabled || frame.count!=kModelLightCount || frame.ring_rotation>3 || !frame.sampled_tick_ms ||
        frame.sampled_tick_ms>now || now-frame.sampled_tick_ms>1000) return;
@@ -623,9 +818,11 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
     D3D11_TEXTURE2D_DESC td{}; target->GetDesc(&td);
     if(!td.Width || !td.Height || td.Width>2048 || td.Height>2048 || td.ArraySize!=1 || td.SampleDesc.Count!=1) return false;
     bool bloom=active->taggedLights && (input.effects[0]>0 || input.effects[3]>0) && input.effects[1]>0 && input.effects[2]>0 && lights.options[0]>.5f && coloredLights;
-    // A driver and an ordinary wheel can be visible together. Retain their
-    // different sized intermediates rather than reallocating on every slot.
-    auto& cache=driver?*driverTargets:targets;
+    // Keep at most one set for detailed 2048px wheels, older driver overlays,
+    // and ordinary wheels, even if several slots use the same size class.
+    MeshTargets* selectedTargets{};
+    try {selectedTargets=&targetCache.select(driver!=nullptr,td.Width,td.Height);}catch(...) {return false;}
+    auto& cache=*selectedTargets;
     constexpr bool masks=false;
     if(!cache.prepare(device,td.Width,td.Height,bloom,masks,samples)) {
         if(samples==1 || !cache.prepare(device,td.Width,td.Height,bloom,masks,1)) return false;
@@ -645,6 +842,21 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
     deferred->ClearState(); deferred->SetPredication(nullptr,FALSE);
     deferred->UpdateSubresource(constants.get(),0,nullptr,&p,0,0);
     if(lightsNeedUpload) deferred->UpdateSubresource(lightConstants.get(),0,nullptr,&lights,0,0);
+    std::shared_ptr<WheelLabelAsset> selectedLabels;
+    float labelSettings[8]{};
+    if(labels && activeKind==7) {
+        const auto& slot=labels->slots[activeSlot];
+        if(slot.live && !slot.failed && slot.asset) {
+            selectedLabels=slot.asset;
+            for(unsigned ring=0;ring<3;ring++) {
+                const auto& encoder=slot.asset->source.encoders[ring];
+                if(slot.source.encoders[ring].enabled && encoder.enabled && encoder.mode && encoder.mode<=encoder.count && encoder.count<=8)
+                    labelSettings[0]+=float(1u<<ring);
+                labelSettings[ring+1]=float(encoder.mode);labelSettings[ring+4]=float(encoder.count);
+            }
+        }
+    }
+    deferred->UpdateSubresource(labelConstants.get(),0,nullptr,labelSettings,0,0);
     float transparent[4]{};
     auto colorTarget=cache.samples>1?cache.sampleColorTarget.get():cache.colorTarget.get();
     auto emissionTarget=cache.samples>1?cache.sampleEmissionTarget.get():cache.emissionTarget.get();
@@ -653,15 +865,26 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
     if(bloom) deferred->ClearRenderTargetView(emissionTarget,transparent);
     if(masks) deferred->ClearRenderTargetView(occlusionTarget,transparent);
     deferred->ClearDepthStencilView(cache.depthView.get(),D3D11_CLEAR_DEPTH,1,0);
-    deferred->IASetInputLayout(layout.get()); deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    deferred->IASetInputLayout(active->tangents?tangentLayout.get():layout.get()); deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ID3D11Buffer* vb=active->vertices.get(); UINT stride=sizeof(MeshVertex),offset=0;
     deferred->IASetVertexBuffers(0,1,&vb,&stride,&offset); deferred->IASetIndexBuffer(active->indices.get(),DXGI_FORMAT_R32_UINT,0);
-    deferred->VSSetShader(vertex.get(),nullptr,0); deferred->PSSetShader(bloom?emissionPixel.get():pixel.get(),nullptr,0);
+    if(active->tangents) {
+        ID3D11Buffer* tangentBuffer=active->tangents.get();UINT tangentStride=16;
+        deferred->IASetVertexBuffers(1,1,&tangentBuffer,&tangentStride,&offset);
+    }
+    deferred->VSSetShader(active->tangents?tangentVertex.get():vertex.get(),nullptr,0); deferred->PSSetShader(bloom?emissionPixel.get():pixel.get(),nullptr,0);
     ID3D11Buffer* cb=constants.get(); deferred->VSSetConstantBuffers(0,1,&cb); deferred->PSSetConstantBuffers(0,1,&cb);
     cb=lightConstants.get(); deferred->PSSetConstantBuffers(1,1,&cb);
+    cb=labelConstants.get();deferred->PSSetConstantBuffers(3,1,&cb);
     ID3D11ShaderResourceView* resources[]={active->atlasView.get(),depth,screen,sceneProbe};
     deferred->PSSetShaderResources(0,p.eyeLocal[3]>0?4:3,resources);
+    ID3D11ShaderResourceView* material=active->materialView.get();
+    deferred->PSSetShaderResources(5,1,&material);
+    ID3D11ShaderResourceView* labelViews[]={selectedLabels?selectedLabels->names->view.get():nullptr,
+                                         selectedLabels?selectedLabels->caps->view.get():nullptr};
+    deferred->PSSetShaderResources(6,2,labelViews);
     ID3D11SamplerState* sample=sampler.get(); deferred->PSSetSamplers(0,1,&sample);
+    ID3D11SamplerState* labelSample=labelSampler.get();deferred->PSSetSamplers(1,1,&labelSample);
     ID3D11RenderTargetView* mask=masks?occlusionTarget:nullptr;
     ID3D11RenderTargetView* renderTargets[]={colorTarget,bloom?emissionTarget:mask,bloom?mask:nullptr};
     deferred->OMSetRenderTargets(bloom?(masks?3:2):(masks?2:1),renderTargets,cache.depthView.get());

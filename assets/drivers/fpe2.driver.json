@@ -1,7 +1,7 @@
 {
   "file": "fpe2.agd",
   "bytes": 24627576,
-  "sha256": "a97c0f0a0795ae4194a8b3eb449f21ea830188e03358d28591a15c5e52dc4d18",
+  "sha256": "cbd4582744e8cec321278f90569c07c9e590e444cba954e7705d6f77b8267761",
   "format": 5,
   "vertices": 81354,
   "triangles": 101093,
@@ -9,8 +9,8 @@
   "frames": 241,
   "authoredWidthMeters": 0.31,
   "calibration": "rigid two-bone arms; independent metric seated body",
-  "releaseAngleDegrees": 70,
-  "takeoverAngleDegrees": 90,
+  "releaseAngleDegrees": 160.0,
+  "takeoverAngleDegrees": 187.0,
   "parts": [
     {
       "name": "Arms - visibility independent",
@@ -43,9 +43,19 @@
       "indexCount": 16077
     }
   ],
-  "maxReachExcessMm": 0,
-  "maxWristFlexDegrees": 44.961424343806854,
-  "maxNeighbourElbowStepMm": 60.20501180573219,
+  "maxReachExcessMm": 0.008507365267834688,
+  "maxWristFlexDegrees": 44.96943957079786,
+  "maxWristSideBendDegrees": 44.500168384291186,
+  "maxWristSagittalBendDegrees": 44.734639154433346,
+  "maxNeighbourElbowStepMm": 61.44086181875495,
   "palmAnchorRootRollLimitDegrees": 24,
-  "freeHandRootRollLimitDegrees": 35
+  "freeHandPalmRollLimitDegrees": 35,
+  "upperArmLengthsMeters": [
+    0.22761462316555095,
+    0.22761462316555095
+  ],
+  "forearmLengthsMeters": [
+    0.2263152894899289,
+    0.2263152894899289
+  ]
 }

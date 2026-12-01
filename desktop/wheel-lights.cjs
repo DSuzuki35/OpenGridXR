@@ -2,9 +2,41 @@ const dgram = require('node:dgram');
 const { performance } = require('node:perf_hooks');
 
 // oVRlay's SimHub observer sends the final physical colors, independently per device.
-const models = new Map(['hyper-p1', 'hyper-sl', 'gxl', 'gt-max', 'fpe2', 'ascher-artura'].map((name, i) => [name, i + 1]));
-const counts = [0, 88, 86, 62, 76, 66, 63];
+const models = new Map(['hyper-p1', 'hyper-sl', 'gxl', 'gt-max', 'fpe2', 'ascher-artura', 'artemis', 'x29-plus'].map((name, i) => [name, i + 1]));
+const counts = [0, 88, 86, 62, 76, 66, 63, 74, 45];
 const staleMs = 1000;
+// The producer heartbeats once a second; tolerate one missed UDP packet.
+const ultraLinkStaleMs = 2500;
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+function decodeUltraLink(packet) {
+  if(packet.length!==1704 || packet.toString('latin1',0,8)!=='OGULNK01' ||
+     packet.readUInt32LE(12)!==7 || packet.readUInt32LE(16)>1 || packet.readUInt32LE(20)!==3) return null;
+  const available=packet.readUInt32LE(16)===1,encoders=[];
+  const text=(offset,length,limit)=>{
+    if(length>limit)throw Error('Oversized wheel text');
+    for(let i=length;i<limit;i++)if(packet[offset+i]!==0)throw Error('Invalid wheel text padding');
+    const value=utf8.decode(packet.subarray(offset,offset+length));
+    if(/[\u0000-\u001f\u007f-\u009f]/.test(value))throw Error('Invalid wheel text');
+    return value;
+  };
+  try {
+    for(let i=0;i<3;i++) {
+      const offset=24+i*560,enabled=packet[offset],mode=packet[offset+1],count=packet[offset+2];
+      if(enabled>1 || count>8 || mode>count || (enabled && (!available || !mode)) ||
+         (!enabled && (mode || count || packet[offset+3])) ||
+         packet.readUInt32LE(offset+4)!==0)return null;
+      const value=text(offset+8,packet[offset+3],32),names=[];
+      for(let j=0;j<8;j++) {
+        const start=offset+40+j*65;
+        if((!enabled || j>=count) && packet[start])return null;
+        names.push(text(start+1,packet[start],64));
+      }
+      encoders.push({enabled:enabled===1,mode,count,names,value});
+    }
+  } catch { return null; }
+  return {model:7,sequence:packet.readUInt32LE(8),available,encoders};
+}
 
 function decodeFrame(packet) {
   if (packet.length < 16) return null;
@@ -19,12 +51,13 @@ function decodeFrame(packet) {
 }
 
 function createWheelLights({ port = 29543, openSocket = () => dgram.createSocket('udp4'), now = () => performance.now() } = {}) {
-  const latest = new Map();
+  const latest = new Map(), latestUltraLink = new Map();
   let socket, retry, enabled = false, error = '';
 
   function disconnect() {
     clearTimeout(retry);
     latest.clear();
+    latestUltraLink.clear();
     if (socket) {
       const old = socket;
       socket = undefined;
@@ -36,6 +69,16 @@ function createWheelLights({ port = 29543, openSocket = () => dgram.createSocket
     socket = candidate;
     candidate.on('message', (packet, source) => {
       if (socket !== candidate || source.address !== '127.0.0.1') return;
+      const ultraLink=decodeUltraLink(packet);
+      if(ultraLink) {
+        const time=now(),prev=latestUltraLink.get(ultraLink.model);
+        if(prev && time-prev.time<=ultraLinkStaleMs) {
+          const distance=(ultraLink.sequence-prev.sequence)>>>0;
+          if(distance===0 || distance>=0x80000000)return;
+        }
+        latestUltraLink.set(ultraLink.model,{...ultraLink,time});
+        return;
+      }
       const frame = decodeFrame(packet);
       if (!frame) return;
       const time = now();
@@ -75,6 +118,10 @@ function createWheelLights({ port = 29543, openSocket = () => dgram.createSocket
     sample(kind) {
       const frame = latest.get(models.get(kind) ?? kind);
       return frame && now() - frame.time <= staleMs ? frame.rgb : null;
+    },
+    sampleUltraLink(kind) {
+      const frame=latestUltraLink.get(models.get(kind) ?? kind);
+      return frame && now()-frame.time<=ultraLinkStaleMs ? frame : null;
     },
     close,
   };

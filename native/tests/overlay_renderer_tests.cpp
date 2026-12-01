@@ -6,6 +6,7 @@
 #include "desktop_interaction.hpp"
 #include "overlay_renderer.hpp"
 #include "overlay_transport.hpp"
+#include "wheel_model.hpp"
 #include "session_d3d11on12.hpp"
 #include <algorithm>
 #include <array>
@@ -1077,6 +1078,35 @@ int main(int argc, char **argv) {
                 renderWheel(true,nullptr,0,false,&depth);
                 check(!renderer.wantsCockpitDepth(),"last occlusion consumer releases capture demand while 3D rendering continues");
             }
+            // The authored Artemis/X29 geometry must receive its own 2048px
+            // targets even when its SimHub dashboard is only 32x16. Exercise
+            // the actual XR allocations, not just the resolution selector.
+            for(const auto model:{"artemis","x29-plus"}) {
+                const auto kind=og::wheel_kind(model);
+                std::filesystem::copy_file(directory/(id+".agm"),directory/(std::string(model)+".agm"));
+                check(channel.lock(),"select high-resolution built-in fixture");
+                for(unsigned i=1;i<og::overlay_count;i++)channel.data()->slots[i].enabled=0;
+                wheel.wheelModel.fill(0);std::copy_n(model,std::strlen(model),wheel.wheelModel.begin());
+                wheel.wheelDevice=kind;wheel.wheelLights=0;wheel.driverEnabled=0;
+                wheel.cockpitOcclusion=0;wheel.wheelAmbientLight=0;
+                channel.unlock();
+                stack=renderWheel(false);
+                for(unsigned i=0;stack.size()!=3 && i<300;i++){Sleep(10);stack=renderWheel(false);}
+                check(stack.size()==3 && stack[2]->type==XR_TYPE_COMPOSITION_LAYER_PROJECTION,"high-resolution fixture presents stereo");
+                const auto* high=reinterpret_cast<const XrCompositionLayerProjection*>(stack[2]);
+                for(unsigned eye=0;eye<2;eye++) {
+                    const auto& target=images.at(high->views[eye].subImage.swapchain);
+                    check(target.width==2048 && target.height==2048,"both detailed wheel models allocate 2048px per eye");
+                }
+                const auto page=std::find_if(images.begin(),images.end(),[](const auto& entry){return entry.second.width==32 && entry.second.height==16;});
+                check(page!=images.end() && wheel.frames[0].width==32 && wheel.frames[0].height==16,
+                    "high-resolution wheel targets leave dashboard/page capture dimensions unchanged");
+                for(bool driver:{false,true})for(unsigned pageWidth:{32u,768u,1920u})
+                    check(og::wheel_render_pixels(kind,driver,pageWidth)==2048,"driver visibility and web capture width cannot lower detailed-wheel quality");
+            }
+            check(og::wheel_render_pixels(0,false,32)==256 && og::wheel_render_pixels(1,false,768)==768 &&
+                og::wheel_render_pixels(6,false,1920)==1024 && og::wheel_render_pixels(5,true,32)==1536,
+                "other models retain their previous mesh and driver budgets");
         }
         renderer.reset();
         for (auto h : handles)

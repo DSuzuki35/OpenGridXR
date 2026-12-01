@@ -21,7 +21,7 @@ namespace oVRlay.SimHubLeds
 
         public LedForwarder(Func<long> clock, long frequency, Action<byte[]> sink, int modelId, int ledCount)
         {
-            if(modelId<0 || modelId>6 || ledCount<1 || ledCount>96 || (modelId==0 && ledCount!=88))
+            if(modelId<0 || modelId>8 || ledCount<1 || ledCount>96 || (modelId==0 && ledCount!=88))
                 throw new ArgumentException("Unsupported LED model/count.");
             this.clock = clock;
             this.sink = sink;
@@ -84,15 +84,23 @@ namespace oVRlay.SimHubLeds
 
     internal sealed class LatestModelFrames
     {
-        private readonly byte[][] pending=new byte[6][];
+        // The text stream gets its own slot; high-rate LEDs cannot evict it.
+        public const int Count=9;
+        private readonly byte[][] pending=new byte[Count][];
         public void Put(byte[] packet)
         {
             if(packet==null || packet.Length<20) throw new ArgumentException("Invalid LED packet.");
+            if(UltraLinkPacket.HasMagic(packet))
+            {
+                if(!UltraLinkPacket.Valid(packet))throw new ArgumentException("Invalid UltraLink packet.");
+                Interlocked.Exchange(ref pending[8],packet);
+                return;
+            }
             bool legacy=packet[0]==65 && packet[1]==71 && packet[2]==76 && packet[3]==69 && packet[4]==68 && packet[5]==48 && packet[6]==48 && packet[7]==49;
             bool routed=packet[0]==79 && packet[1]==86 && packet[2]==82 && packet[3]==76 && packet[4]==69 && packet[5]==68 && packet[6]==48 && packet[7]==50;
             uint id=legacy?1:BitConverter.ToUInt32(packet,16);
             uint count=BitConverter.ToUInt32(packet,12);
-            if((!legacy && !routed) || id<1 || id>6 || count<1 || count>96 || packet.Length!=(legacy?16:20)+count*3)
+            if((!legacy && !routed) || id<1 || id>8 || count<1 || count>96 || packet.Length!=(legacy?16:20)+count*3)
                 throw new ArgumentException("Invalid model LED packet.");
             Interlocked.Exchange(ref pending[id-1],packet);
         }

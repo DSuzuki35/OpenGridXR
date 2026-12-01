@@ -3,6 +3,7 @@
 #include <thread>
 #include <atomic>
 #include <array>
+#include <tuple>
 #include "overlay_transport.hpp"
 #include "../wheels/wheel_resources.hpp"
 #include <aclapi.h>
@@ -96,6 +97,26 @@ int main() {
               "explicit pointer resume parses");
         check(og::parse_overlay_command(R"({"op":"placementPreview","slot":14})", c, error),
               "last dashboard slot accepts a preview");
+        std::string ultra=R"({"op":"wheelUltraLink","slot":0,"wheelModel":"artemis","wheelDevice":7,"available":true)";
+        for(unsigned ring=0;ring<3;ring++) {
+            const auto key=std::to_string(ring);
+            ultra+=",\"enabled"+key+"\":true,\"mode"+key+"\":1,\"count"+key+"\":8,\"value"+key+"\":\"35342e32\"";
+            for(unsigned mode=0;mode<8;mode++)ultra+=",\"name"+key+std::to_string(mode)+"\":\"42494153\"";
+        }
+        ultra+="}";
+        check(og::parse_overlay_command(ultra,c,error),"complete UltraLink frame parses");
+        auto replace=[&](const std::string& before,const std::string& after) {
+            auto input=ultra;const auto where=input.find(before);check(where!=input.npos,"UltraLink fixture field exists");
+            input.replace(where,before.size(),after);return input;
+        };
+        for(const auto& input:{replace("\"slot\":0","\"slot\":\"0\""),replace("\"mode0\":1","\"mode0\":9"),
+            replace("\"count0\":8","\"count0\":1"),replace("\"enabled0\":true","\"enabled0\":false"),
+            replace("\"available\":true","\"available\":false"),replace("42494153","c280"),replace("42494153","c080"),
+            replace("42494153","00"),replace("42494153","FF"),replace("42494153",std::string(130,'a')),
+            replace("\"wheelDevice\":7","\"wheelDevice\":\"7\""),replace("\"slot\":0","\"slot\":15"),
+            replace("\"slot\":0","\"slot\":0,\"extra\":true")})
+            check(!og::parse_overlay_command(input,c,error),"invalid UltraLink identity, modes, inactive names and UTF-8 rejected");
+        check(og::parse_overlay_command(replace("42494153","c3a4706578"),c,error),"UTF-8 UltraLink name accepted");
         std::string lights=R"({"op":"wheelLights","slot":0,"wheelModel":"hyper-p1","wheelDevice":1,"rgb":")";
         check(og::parse_overlay_command(lights+std::string(88*6,'f')+R"("})",c,error),
               "complete physical LED array accepted");
@@ -107,8 +128,18 @@ int main() {
         for(unsigned count:{35u,62u,64u})
             check(!og::parse_overlay_command(arturaLights+std::string(count*6,'a')+R"("})",c,error),
                   "Artura rejects logical-only and incomplete physical arrays");
-        check(!og::parse_overlay_command(R"({"op":"configure","slot":0,"wheelModel":"ascher-artura","wheelDevice":7})",c,error),
+        check(!og::parse_overlay_command(R"({"op":"configure","slot":0,"wheelModel":"ascher-artura","wheelDevice":9})",c,error),
               "unknown wheel device remains rejected");
+        check(!og::parse_overlay_command(R"({"op":"configure","slot":0,"wheelModel":"artemis","wheelDevice":8})",c,error),
+              "built-in model cannot use another model's physical mapping");
+        for (const auto& [model, device, count] : {std::tuple{"artemis",7,74}, std::tuple{"x29-plus",8,45}}) {
+            const auto command=std::string(R"({"op":"wheelLights","slot":0,"wheelModel":")")+model+
+                R"(","wheelDevice":)"+std::to_string(device)+R"(,"rgb":")";
+            check(og::parse_overlay_command(command+std::string(count*6,'b')+R"("})",c,error),
+                  "new GSI wheels accept complete independent LED arrays");
+            check(!og::parse_overlay_command(command+std::string((count-1)*6,'b')+R"("})",c,error),
+                  "new GSI wheels reject incomplete LED arrays");
+        }
         check(!og::parse_overlay_command(R"({"op":"configure","slot":0,"wheelModel":"../bad","wheelDevice":1})",c,error),
               "model key cannot escape the cache");
         for (const auto value : {"-1", "100.01", "\"50\"", "true"})

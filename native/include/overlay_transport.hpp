@@ -1,12 +1,13 @@
 #pragma once
 #include "channel_open_retry.hpp"
+#include "wheel_ultralink.hpp"
 #include <array>
 #include <cstdint>
 #include <string>
 #include <windows.h>
 namespace og {
 constexpr unsigned overlay_count = 15;
-constexpr std::uint32_t overlay_transport_version = 15;
+constexpr std::uint32_t overlay_transport_version = 16;
 enum class OverlayState : std::uint32_t {
     Waiting,
     Ready,
@@ -60,6 +61,8 @@ struct OverlaySlot {
     float wheelAmbientLight{};
     std::uint64_t wheelLightTick{};
     std::array<std::uint8_t,96*3> wheelRgb{};
+    std::uint32_t wheelUltraLink{};
+    WheelUltraLinkFrame ultraLink;
     std::uint32_t driverEnabled{}, driverGloveTheme{}, driverSuitTheme{}, driverTorso{}, driverLegs{};
     std::uint32_t driverState{}; // 0 off, 1 loading, 2 ready, 3 asset failed
     float driverSeatHeight{}, driverSeatDistance{}, driverShoulderWidth{1}, driverTorsoLean{}, driverLegLength{1}, driverKneeHeight{};

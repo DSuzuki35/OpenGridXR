@@ -12,6 +12,8 @@ The native stabilization math derives from [Dan Suzuki's Horizonlock VR / Steady
 
 The Hyper P1, Hyper SL, GXL V2, GT-MAX 32 and FPE2 models from oVRlay originate from the GSI configurator, credited to GSI and Neotix. The project owner authorized inclusion of these models. The OpenGrid code license does not grant independent rights to the models. Per-model credits, material sources, hashes and the font license accompany the assets. [Wheel provenance](assets/wheels) · [GSI configurator](https://custom.gomezsimindustries.com/)
 
+The Artemis and X29+ models were supplied by Gomez Sim Industries in `GSI_3D_Package.zip` and included with the project owner's authorization. OpenGrid uses the supplied realtime LOD2 geometry, repacked and baked materials, fitted display geometry and LED channel assignments. Original model rights remain with their respective owners. Conversion manifests record the source and output hashes; the original CAD scenes and source texture libraries are not bundled. [Artemis conversion](assets/wheels/artemis.conversion.json) · [X29+ conversion](assets/wheels/x29-plus.conversion.json)
+
 OpenGrid includes oVRlay’s optional SimHub observer, using its existing plugin name and packet format. The observer was built against locally installed SimHub assemblies. [Observer source](integrations/simhub) · [Setup and build instructions](docs/simhub-wheel-lights.md)
 
 ## Ascher Artura model

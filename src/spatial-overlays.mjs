@@ -5,6 +5,8 @@ export const wheelModels = Object.freeze([
   {id:"gt-max", name:"GSI GT-MAX 32", width:.32, screenHeight:576, ledDevice:4},
   {id:"fpe2", name:"GSI FPE2", width:.30, screenHeight:604, ledDevice:5},
   {id:"ascher-artura", name:"Ascher Artura Ultimate", width:.30, screenHeight:608, ledDevice:6},
+  {id:"artemis", name:"GSI Artemis", width:.28944, screenHeight:603, ledDevice:7, driverAsset:"artemis"},
+  {id:"x29-plus", name:"GSI X29+", width:.29137, screenHeight:0, ledDevice:8, driverAsset:"x29-plus", virtualLightsOnly:true},
 ]);
 export function hasWheelScreen(modelId) {
   return !wheelModels.some(model => model.id === modelId && model.screenHeight === 0);
@@ -13,10 +15,10 @@ export function hasWheelLights(modelId) {
   return !wheelModels.some(model => model.id === modelId && model.leds === false);
 }
 export function hasWheelDriver(modelId) {
-  return wheelModels.some(model => model.id === modelId);
+  return wheelModels.some(model => model.id === modelId && model.driver !== false);
 }
 export function wheelDriverAsset(modelId) {
-  return !hasWheelDriver(modelId) ? "" : modelId === "ascher-artura" ? "ascher-artura" : "fpe2";
+  return !hasWheelDriver(modelId) ? "" : wheelModels.find(model => model.id === modelId)?.driverAsset || (modelId === "ascher-artura" ? "ascher-artura" : "fpe2");
 }
 export const driverThemes = Object.freeze(["Purple", "Black", "Red", "Blue", "White"]);
 export const driverDefaults = Object.freeze({ driverEnabled: false, driverGloveTheme: 0, driverSuitTheme: 0, driverTorso: false, driverLegs: false });
@@ -137,8 +139,9 @@ export function validateSpatialOverlays(s) {
     if (o.wheelModel !== undefined && (typeof o.wheelModel !== "string" || (o.wheelModel &&
         (o.kind !== "url" || (!wheelModels.some(model=>model.id===o.wheelModel) && !/^[a-f0-9]{64}$/.test(o.wheelModel)))))) fail();
     if (o.wheelLights !== undefined && typeof o.wheelLights !== "boolean") fail();
+    if (o.wheelUltraLink !== undefined && typeof o.wheelUltraLink !== "boolean") fail();
     if (o.wheelAmbientLight !== undefined && !range(o.wheelAmbientLight, 0, 100)) fail();
-    if (o.wheelDevice !== undefined && !range(o.wheelDevice,0,6,true)) fail();
+    if (o.wheelDevice !== undefined && !range(o.wheelDevice,0,wheelModels.length,true)) fail();
     if (o.wheelName !== undefined && (typeof o.wheelName !== "string" || o.wheelName.length>80 || /[\x00-\x1f]/.test(o.wheelName))) fail();
     for (const [key, fallback] of Object.entries(driverDefaults)) {
       const value = o[key];

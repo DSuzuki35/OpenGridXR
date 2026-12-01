@@ -23,10 +23,11 @@ if (!(Test-Path -LiteralPath $compilerPath)) {
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $sourcePath = Join-Path $workspacePath 'integrations\simhub'
 $coreSource = Join-Path $sourcePath 'oVRlay.LedForwarder.cs'
+$ultraLinkSource = Join-Path $sourcePath 'oVRlay.UltraLinkForwarder.cs'
 $senderSource = Join-Path $sourcePath 'oVRlay.LocalUdpSender.cs'
 $testSource = Join-Path $sourcePath 'oVRlay.SimHubLeds.Tests.cs'
 $testExe = Join-Path $OutputDirectory 'oVRlay.SimHubLeds.Tests.exe'
-& $compilerPath /nologo /optimize+ /warnaserror+ /target:exe "/out:$testExe" /r:System.Drawing.dll $coreSource $testSource
+& $compilerPath /nologo /optimize+ /warnaserror+ /target:exe "/out:$testExe" /r:System.Drawing.dll $coreSource $ultraLinkSource $testSource
 if ($LASTEXITCODE -ne 0) { throw "LED tests could not compile (exit $LASTEXITCODE)." }
 & $testExe
 if ($LASTEXITCODE -ne 0) { throw "LED tests failed (exit $LASTEXITCODE)." }
@@ -48,7 +49,7 @@ foreach ($name in @('PresentationCore.dll', 'PresentationFramework.dll', 'Window
 $pluginPath = Join-Path $OutputDirectory 'oVRlay.SimHubLeds.dll'
 $pluginSource = Join-Path $sourcePath 'oVRlay.SimHubLeds.cs'
 $virtualSource = Join-Path $sourcePath 'oVRlay.VirtualWheels.cs'
-& $compilerPath /nologo /optimize+ /warnaserror+ /target:library "/out:$pluginPath" "/r:System.Core.dll" "/r:System.Drawing.dll" "/r:System.Xaml.dll" @references $coreSource $senderSource $pluginSource $virtualSource
+& $compilerPath /nologo /optimize+ /warnaserror+ /target:library "/out:$pluginPath" "/r:System.Core.dll" "/r:System.Drawing.dll" "/r:System.Xaml.dll" @references $coreSource $ultraLinkSource $senderSource $pluginSource $virtualSource
 if ($LASTEXITCODE -ne 0) { throw "SimHub observer build failed (exit $LASTEXITCODE)." }
 $virtualTests = Join-Path $sourcePath 'oVRlay.VirtualSmoke.Tests.cs'
 $virtualTestExe = Join-Path $OutputDirectory 'oVRlay.VirtualSmoke.Tests.exe'

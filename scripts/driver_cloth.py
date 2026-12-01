@@ -59,22 +59,37 @@ def cloth_maps(size=1024):
     return color,normal
 
 
-def shape_sleeves(obj):
-    """Add modest cloth volume without moving wrist/shoulder endpoints or weights."""
+def fit_sleeve_cuffs(obj, rig):
+    """Confine hand-driven cloth bending to the cuff, not the forearm shaft.
+
+    The source weighted the distal 110mm to the wrist. Rotating the hand bent
+    that whole length into a second joint. Keep the underlying arm straight;
+    only the last 55mm approaches the glove orientation. The source garment
+    already has a shaped silhouette; folds and weave belong in the normal map.
+    """
     rings,around = 41,32
     assert len(obj.data.vertices)==2*rings*around
-    for side in range(2):
-        start=side*rings*around
-        for j in range(rings):
-            t=j/(rings-1)
-            ring=[obj.data.vertices[start+j*around+k] for k in range(around)]
+    for side in ('L','R'):
+        elbow=rig.data.bones['lowerarm01.'+side].head_local.copy()
+        wrist=rig.data.bones['wrist.'+side].head_local.copy()
+        axis=(wrist-elbow).normalized()
+        cuff=obj.vertex_groups['wrist.'+side]
+        lower=obj.vertex_groups['lowerarm02.'+side]
+        for start in range(0,len(obj.data.vertices),around):
+            ring=list(obj.data.vertices[start:start+around])
+            if (ring[0].co.x>0)!=(side=='L'):
+                continue
             center=sum((v.co for v in ring),ring[0].co*0)/around
-            envelope=math.exp(-((t-.52)/.16)**2)+.6*math.exp(-((t-.87)/.09)**2)
-            endfade=min(1,j/4,(rings-1-j)/4)
-            for k,vertex in enumerate(ring):
-                u=k/around; radial=(vertex.co-center).normalized()
-                phase=2*math.pi*(8*t+.20*math.sin(2*math.pi*u))
-                fold=.0042*envelope*(math.sin(phase)+.25*math.sin(phase*1.8))
-                ease=.0035*math.sin(math.pi*t)**2
-                vertex.co += radial*(fold+ease)*endfade
-    obj.data.update()
+            distance=(wrist-center).dot(axis)
+            weight=max(0,min(1,(.055-distance)/.035))
+            weight=weight*weight*(3-2*weight)
+            for vertex in ring:
+                others=[(g.group,g.weight) for g in vertex.groups
+                        if g.weight>1e-8 and g.group!=cuff.index]
+                total=sum(w for _,w in others)
+                if total>1e-8:
+                    for group,w in others:
+                        obj.vertex_groups[group].add([vertex.index],w*(1-weight)/total,'REPLACE')
+                else:
+                    lower.add([vertex.index],1-weight,'REPLACE')
+                cuff.add([vertex.index],weight,'REPLACE')

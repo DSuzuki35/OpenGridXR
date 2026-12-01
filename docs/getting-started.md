@@ -24,7 +24,7 @@ Installed copies check their selected GitHub update channel at startup and every
 
 ### Choose an update channel
 
-Both 1.0.1 and 1.1.0-beta can update to stable 1.1.0 from **Setup → Check for updates**. For a manual install, download the signed Windows x64 installer from the [latest release](https://github.com/DSuzuki35/OpenGridXR/releases/latest).
+For a manual stable install, download the signed Windows x64 installer from the [latest stable release](https://github.com/DSuzuki35/OpenGridXR/releases/latest). To try **1.3.0-beta.1**, select the **Beta** channel in Setup or use its [beta installer](https://github.com/DSuzuki35/OpenGridXR/releases/tag/v1.3.0-beta.1). Beta wheels and driver changes need testing on your own rig. After upgrading, update the runtime layer; for Artemis UltraLink and the new virtual LED profiles, also update the SimHub bridge from Setup with SimHub closed.
 
 In 1.1.0, open **Setup → Updates**. Choose **Stable** for regular releases or **Beta** to include preview builds. OpenGrid remembers your selection. Switching channels takes effect at the next check and never downgrades your installation.
 

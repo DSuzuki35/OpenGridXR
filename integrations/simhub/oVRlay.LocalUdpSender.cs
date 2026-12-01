@@ -17,7 +17,7 @@ namespace oVRlay.SimHubLeds
         {
             worker = new Thread(Run);
             worker.IsBackground = true;
-            worker.Name = "oVRlay local LED sender";
+            worker.Name = "OpenGrid XR local wheel sender";
             worker.Start();
         }
 
@@ -44,7 +44,7 @@ namespace oVRlay.SimHubLeds
                 {
                     ready.WaitOne(250);
                     if (stopping) break;
-                    for(int model=0;model<6 && !stopping;++model)
+                    for(int model=0;model<LatestModelFrames.Count && !stopping;++model)
                     {
                         byte[] packet = pending.Take(model);
                         if (packet == null) continue;

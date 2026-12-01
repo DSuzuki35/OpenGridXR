@@ -2,6 +2,7 @@
 #include "desktop_interaction.hpp"
 #include <charconv>
 #include "wheel_model.hpp"
+#include "wheel_ultralink.hpp"
 #include <cmath>
 #include <cstdlib>
 namespace og {
@@ -142,7 +143,7 @@ bool parse_overlay_command(const std::string &s, OverlayCommand &out, std::strin
     }
     if (op != "frame" && op != "configure" && op != "clear" && op != "recenter" &&
         op != "shutdown" && op != "click" && op != "resume" && op != "precision" &&
-        op != "wheelLights" && op != "place" && op != "placementPreview" && op != "recenterShortcut") {
+        op != "wheelLights" && op != "wheelUltraLink" && op != "place" && op != "placementPreview" && op != "recenterShortcut") {
         error = "Unknown operation";
         return false;
     }
@@ -176,10 +177,11 @@ bool parse_overlay_command(const std::string &s, OverlayCommand &out, std::strin
             }
         }
     }
-    if ((op=="configure" && out.values.count("wheelModel")) || op=="wheelLights") {
+    if ((op=="configure" && out.values.count("wheelModel")) || op=="wheelLights" || op=="wheelUltraLink") {
         auto name=out.text("wheelModel");
         auto device=out.number("wheelDevice",-1);
-        if(!wheel_model_id(name) || device<0 || device>6 || device!=std::floor(device)) {
+        if(!wheel_model_id(name) || device<0 || device>wheel_names.size() || device!=std::floor(device) ||
+           (wheel_kind(name) && device>0 && device!=wheel_kind(name))) {
             error="Invalid wheel source"; return false;
         }
         if (out.values.count("wheelAmbientLight")) {
@@ -194,6 +196,44 @@ bool parse_overlay_command(const std::string &s, OverlayCommand &out, std::strin
             if(!out.strings.count("rgb") || (!rgb.empty() && rgb.size()!=6*wheel_pixel_count(unsigned(device))) ||
                rgb.find_first_not_of("0123456789abcdef")!=std::string::npos) {
                 error="Invalid wheel LED frame"; return false;
+            }
+        }
+    }
+    if(out.values.count("wheelUltraLink")) {
+        if(op!="configure" || out.text("wheelModel")!="artemis" || out.strings.count("wheelUltraLink") ||
+           (out.text("wheelUltraLink")!="true" && out.text("wheelUltraLink")!="false")) {
+            error="Invalid UltraLink configuration";return false;
+        }
+    }
+    if(op=="wheelUltraLink") {
+        const auto slot=out.number("slot",-1);
+        if(out.values.size()!=41 || out.strings.count("slot") || slot<0 || slot>=15 || slot!=std::floor(slot) ||
+           out.strings.count("wheelDevice") || out.text("wheelModel")!="artemis" || out.number("wheelDevice",-1)!=7 ||
+           out.strings.count("available") || (out.text("available")!="true" && out.text("available")!="false")) {
+            error="Invalid UltraLink source";return false;
+        }
+        for(unsigned ring=0;ring<3;ring++) {
+            const auto suffix=std::to_string(ring);
+            const auto enabled="enabled"+suffix, mode="mode"+suffix, count="count"+suffix;
+            if(out.strings.count(enabled) || (out.text(enabled.c_str())!="true" && out.text(enabled.c_str())!="false")) {
+                error="Invalid UltraLink encoder state";return false;
+            }
+            const auto m=out.number(mode.c_str(),-1), n=out.number(count.c_str(),-1);
+            const auto active=out.boolean("available") && out.boolean(enabled.c_str());
+            if(out.strings.count(mode) || out.strings.count(count) || m<0 || m>8 || n<0 || n>8 ||
+               m!=std::floor(m) || n!=std::floor(n) ||
+               (active && (m<1 || n<1 || m>n)) || (!active && (m!=0 || n!=0 || out.boolean(enabled.c_str())))) {
+                error="Invalid UltraLink mode";return false;
+            }
+            std::string decoded;
+            for(unsigned index=0;index<9;index++) {
+                const auto key=index<8?"name"+suffix+std::to_string(index):"value"+suffix;
+                if(!out.strings.count(key) || !wheel_ultralink_text(out.text(key.c_str()),decoded,index<8?64:32)) {
+                    error="Invalid UltraLink text";return false;
+                }
+                if((!active || (index<8 && index>=unsigned(n))) && !decoded.empty()) {
+                    error="Unexpected inactive UltraLink text";return false;
+                }
             }
         }
     }

@@ -4,7 +4,7 @@
 Expect clipping and imperfect elbows. Compare frametimes with the driver off/on.
 
 In **Spatial overlays**, choose any built-in **3D wheel**: **Ascher Artura Ultimate**,
-**GSI Hyper P1**, **Hyper SL**, **GXL V2**, **GT-MAX 32** or **FPE2**.
+**GSI Hyper P1**, **Hyper SL**, **GXL V2**, **GT-MAX 32**, **FPE2**, **Artemis** or **X29+**.
 Enable **Driver (experimental)** and save the profile. Select
 separate colors for the gloves and suit: Purple, Black, Red, Blue or White.
 Torso and legs can be shown independently; both start off.
@@ -19,13 +19,16 @@ Steering-axis offsets up to 5 cm and tilt up to 10 degrees are supported in
 this version. The editor explains unsupported placements and offers **Use centered
 axis** without silently overwriting your calibration.
 
-The hands begin regripping at 70 degrees. Both steering directions are supported.
+On Artemis and X29+, the hands begin regripping at about 125 degrees in either
+direction, before the forearms cross tightly. The older fits start at about
+160 degrees. One hand stays on the wheel while the other transfers to the opposite handle.
 Geometry is rendered with the wheel in one depth pass, so fingers can pass
 behind its handles. The driver can be disabled without restarting the game.
 
-Driver controls are available for the six built-in models only. Custom imported
-wheels do not yet have calibrated grips. The GSI models share a driver asset;
-Artura has its own fit. Body dimensions stay independent of wheel width;
+Driver controls are available for all eight built-in models. Artemis, X29+ and
+Artura each have their own grip placement. The other GSI models share the FPE2
+driver asset. Custom imported wheels do not yet have calibrated grips.
+Body dimensions stay independent of wheel width;
 the hands follow the wheel's grip placement.
 
 ## Fit the seat and body
@@ -58,10 +61,26 @@ folds. Fabric detail is baked, not physically simulated. A loaded driver uses a
 Assets load in the background. Driver targets are released after the last
 driver slot is disabled. In-game frametime impact has not yet been measured.
 
-This feature uses authored steering poses and a fixed seated body. It does not
+This feature uses authored steering poses and a fixed seat. Artemis and X29+
+include coordinated shoulder and upper-body movement with fixed arm lengths.
+Their sleeves use a shared elbow hinge and a local inner-crease correction,
+preserving the outer elbow volume. Wrist relief is blended through release and
+arrival instead of being switched abruptly when a hand changes contact.
+Collision checks run during asset creation, without a physics simulation in the game.
+The poses can still overlap around a handover or at the shoulder; this is not a
+guarantee of collision-free motion for every seat adjustment. It does not
 track your physical hands, body or feet. Live paddle animation is not included
 in this first integration. Body proportions, close-up clipping and cloth
 deformation still need headset evaluation. Optional torso/legs increase the
 visible area and rendering work; compare frametimes with the driver off/on.
 
+The forearm keeps a straight shaft beneath the suit. Wrist blending is confined
+to the short cuff transition; fabric folds remain in the texture rather than
+adding large waves to the arm's outline. This correction applies to every
+built-in driver's sleeve asset.
+
 Asset credits: [Valve, Elvaerwyn and MakeHuman](../assets/drivers/NOTICE.md).
+
+The reproducible offline geometry audit is in
+[`scripts/audit-driver-anatomy.py`](../scripts/audit-driver-anatomy.py), with the
+measured before/after data in [the anatomy report](research/driver-anatomy-sweep.json).

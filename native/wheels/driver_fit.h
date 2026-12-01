@@ -57,6 +57,20 @@ inline Matrix segment(Vec a,Vec b,Vec targetA,Vec targetB,float scale=1) {
     for(unsigned i=0;i<12;i++)r.v[i]*=scale;
     r.translate(targetA-r.point(a));return r;
 }
+inline Matrix hingedSegment(Vec a,Vec b,Vec targetA,Vec targetB,Vec sourceHinge,Vec targetHinge,float scale=1) {
+    const Vec sourceY=unit(b-a),targetY=unit(targetB-targetA);
+    sourceHinge=sourceHinge-sourceY*dot(sourceHinge,sourceY);
+    targetHinge=targetHinge-targetY*dot(targetHinge,targetY);
+    if(length(sourceHinge)<1e-7f || length(targetHinge)<1e-7f)
+        return segment(a,b,targetA,targetB,scale);
+    const Vec sourceX=unit(sourceHinge),sourceZ=cross(sourceX,sourceY);
+    const Vec targetX=unit(targetHinge),targetZ=cross(targetX,targetY);
+    const Matrix source{{sourceX.x,sourceY.x,sourceZ.x,0,sourceX.y,sourceY.y,sourceZ.y,0,sourceX.z,sourceY.z,sourceZ.z,0}};
+    const Matrix target{{targetX.x,targetY.x,targetZ.x,0,targetX.y,targetY.y,targetZ.y,0,targetX.z,targetY.z,targetZ.z,0}};
+    Matrix r=multiply(target,inverseRigid(source));
+    for(float& value:r.v)value*=scale;
+    r.translate(targetA-r.point(a));return r;
+}
 inline Vec elbow(Vec shoulder,Vec wrist,float upper,float lower,Vec pole) {
     const Vec axis=unit(wrist-shoulder);const float d=std::clamp(length(wrist-shoulder),std::abs(upper-lower)+1e-5f,upper+lower-1e-5f);
     const float along=(upper*upper-lower*lower+d*d)/(2*d);
@@ -71,7 +85,8 @@ inline DriverFit sanitized(DriverFit f) {
     f.legLength=finiteClamp(f.legLength,.7f,1.15f,1);f.kneeHeight=finiteClamp(f.kneeHeight,-.15f,.15f,0);return f;
 }
 // v5 roles: body, left/right glove, upper arm, forearm, cuff, thigh, shin, foot.
-constexpr unsigned roleCount=15;
+// v6 adds left/right elbow volume helpers without changing the landmark layout.
+constexpr unsigned legacyRoleCount=15,roleCount=17;
 struct Metadata {float width{},pelvis[3]{},upper[2]{},lower[2]{};};
 // The seventh point is the cuff-axis endpoint, used to bound wrist flexion.
 struct Frame {Vec points[2][7];};
@@ -130,15 +145,25 @@ inline Solution solveReach(const Frame& frame,const Metadata& meta,const DriverF
             if(radius>1e-6f && projection>1e-6f) {
                 const Vec direction=projected*(1/projection);
                 const float threshold=std::clamp((dot(targetWrist-center,cuff)-lower[side]*wristDot)/(radius*projection),-1.f,1.f);
-                const Vec perpendicular=unit(bend-direction*dot(bend,direction),unit(cross(axis,direction)));
+                // A subtraction of nearly parallel vectors can leave an
+                // off-plane residual. Construct the elbow-circle basis directly.
+                Vec perpendicular=unit(cross(axis,direction));
+                if(dot(bend,perpendicular)<0)perpendicular=perpendicular*-1.f;
                 targetElbow=center+(direction*threshold+perpendicular*std::sqrt(std::max(0.f,1-threshold*threshold)))*radius;
             }
         }
         out.shoulders[side]=targetShoulder;out.elbows[side]=targetElbow;
         out.transforms[1+side]=hands;
         // Undo the sub-millimetre chord shortening from palette interpolation.
-        out.transforms[3+side]=segment(sh,el,targetShoulder,targetElbow,upper[side]/length(el-sh));
-        out.transforms[5+side]=segment(el,wr,targetElbow,targetWrist,lower[side]/length(wr-el));
+        // Carry both sides of the elbow in one hinge frame. Independent
+        // shortest-arc rotations preserve endpoints but twist the joint seam.
+        const Vec sourceHinge=cross(el-sh,wr-el);
+        const Vec targetHinge=cross(targetElbow-targetShoulder,targetWrist-targetElbow);
+        out.transforms[3+side]=hingedSegment(sh,el,targetShoulder,targetElbow,sourceHinge,targetHinge,upper[side]/length(el-sh));
+        out.transforms[5+side]=hingedSegment(el,wr,targetElbow,targetWrist,sourceHinge,targetHinge,lower[side]/length(wr-el));
+        const Vec sourceBisector=unit(unit(el-sh)+unit(wr-el),unit(wr-el));
+        const Vec targetBisector=unit(unit(targetElbow-targetShoulder)+unit(targetWrist-targetElbow),unit(targetWrist-targetElbow));
+        out.transforms[15+side]=hingedSegment(el,el+sourceBisector,targetElbow,targetElbow+targetBisector,sourceHinge,targetHinge);
         out.transforms[7+side]=grip;out.transforms[7+side].translate(targetWrist-grip.point(wr));
         const Vec hip=p[3]*meta.width,knee=p[4]*meta.width,ankle=p[5]*meta.width;
         const Vec kneeVector=knee-hip;

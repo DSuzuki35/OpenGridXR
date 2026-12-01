@@ -1,0 +1,270 @@
+{
+  "schema": 1,
+  "date": "2026-12-01",
+  "purpose": "Bounded local native wheel renderer comparison for the higher quality Artemis/X29+ assets and 2048-square eye targets.",
+  "scope": "D3D11 renderer microbenchmark only. No LMU/iRacing, OpenXR runtime/compositor, game depth, driver body, or live ambient probe. Not an estimate of game frame time or headset FPS.",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "rendering": {
+    "eyes_per_sample": 2,
+    "msaa_samples": 4,
+    "msaa_verified": "D3D11 format support checks and successful MeshTargets allocation; resource dimensions read back with GetDesc.",
+    "camera_metres": {
+      "eyes_x": [
+        -0.032,
+        0.032
+      ],
+      "y": 0.095,
+      "z": 0.5
+    },
+    "lighting": "Fixed synthetic 96-channel LED frame with 74 colored channels; bloom enabled. UltraLink labels idle.",
+    "dashboard": "Fixed synthetic 1024x620 texture; X29 has no screen surface.",
+    "targets": "Each eye rendered sequentially; intermediate targets shared, output target reused by this helper."
+  },
+  "method": {
+    "warmup_stereo_pairs_per_batch": 192,
+    "measured_stereo_pairs_per_batch": 256,
+    "batch_variant_order": [
+      0,
+      1,
+      1,
+      0,
+      0,
+      1
+    ],
+    "reported_statistic": "Median of three per-variant batch medians; p95 is median of batch p95 values.",
+    "queries": "GPU timestamp/disjoint queries. All samples submitted before query reads; no per-frame CPU readback.",
+    "cpu": "Wall time around selection, LED update and two render submissions; includes driver backpressure.",
+    "caveats": [
+      "Background desktop GPU work and clock variation affect tails and comparisons between separate runs.",
+      "First batch CPU submission is slower despite render warmup; per-variant median across three batches reduces that startup effect.",
+      "Both immutable models remain resident during A/B; reported individual payloads exclude allocation alignment, staging and shared resources."
+    ]
+  },
+  "shared_targets": {
+    "bloom_enabled": true,
+    "driver_enabled": false,
+    "occlusion_masks_allocated": false,
+    "one_set_reused_for_both_eyes": true,
+    "1024_square_bytes": 101711872,
+    "2048_square_bytes": 406847488,
+    "delta_bytes": 305135616,
+    "breakdown_bytes_per_pixel": "depth4*4 + resolvedColor8 + sampleColor8*4 + resolvedEmission8 + sampleEmission8*4 + two quarter-dimension8-byte blur targets = 97",
+    "excluded": "OpenXR swapchain image arrays are runtime-owned and not counted; a single RGBA8 output image adds4MiB at1024\u00b2 or16MiB at2048\u00b2. No per-eye duplication of the shared97/388MiB target set."
+  },
+  "models": {
+    "artemis": {
+      "old": {
+        "sha256": "7c4d68f1fd12451b3034e31cc8e21e8981e5f7c95e110d8ceccf54004a557fc9",
+        "triangles": 151413,
+        "vertices": 203839,
+        "atlas": [
+          3584,
+          1127
+        ],
+        "file_bytes": 44729960,
+        "texture_with_mips_payload_bytes": 43067280,
+        "mesh_payload_bytes": 12416584,
+        "immutable_payload_bytes": 55483864
+      },
+      "new": {
+        "sha256": "48dcc04a1e9e59c1329cff7dead16a31a1ce75df842097689d51eb14a20990ba",
+        "triangles": 157167,
+        "vertices": 208022,
+        "atlas": [
+          3968,
+          2810
+        ],
+        "file_bytes": 101903820,
+        "texture_with_mips_payload_bytes": 118926216,
+        "mesh_payload_bytes": 12703148,
+        "immutable_payload_bytes": 131629364
+      },
+      "old_baseline": "Original pre-quality-pass AGM retained before any candidate promotion; matches old.sha256, not the intermediate .65 candidate.",
+      "comparisons": {
+        "resolution": {
+          "old_target": [
+            1024,
+            1024
+          ],
+          "new_target": [
+            2048,
+            2048
+          ],
+          "raw_sha256": "59e753876c638accfa12a6a4cf41ba457e55b02b42e226032303414b693e3ab0",
+          "old": {
+            "gpu_median_ms": 0.329408,
+            "gpu_p95_ms": 0.33504,
+            "cpu_submit_median_ms": 0.0156,
+            "cpu_submit_p95_ms": 0.0321,
+            "gpu_batch_medians_ms": [
+              0.325536,
+              0.329408,
+              0.329504
+            ]
+          },
+          "new": {
+            "gpu_median_ms": 0.814176,
+            "gpu_p95_ms": 0.824544,
+            "cpu_submit_median_ms": 0.0165,
+            "cpu_submit_p95_ms": 0.1186,
+            "gpu_batch_medians_ms": [
+              0.810816,
+              0.814176,
+              0.817184
+            ]
+          },
+          "gpu_median_delta_ms": 0.48476800000000003
+        },
+        "same2048": {
+          "old_target": [
+            2048,
+            2048
+          ],
+          "new_target": [
+            2048,
+            2048
+          ],
+          "raw_sha256": "abb0346a5f080b1f62f438bcc127f65d6a62ee5d25529c2a29b044275f925607",
+          "old": {
+            "gpu_median_ms": 0.83984,
+            "gpu_p95_ms": 0.847232,
+            "cpu_submit_median_ms": 0.0169,
+            "cpu_submit_p95_ms": 0.0351,
+            "gpu_batch_medians_ms": [
+              0.838304,
+              0.83984,
+              0.842176
+            ]
+          },
+          "new": {
+            "gpu_median_ms": 0.852672,
+            "gpu_p95_ms": 0.859552,
+            "cpu_submit_median_ms": 0.0153,
+            "cpu_submit_p95_ms": 0.0396,
+            "gpu_batch_medians_ms": [
+              0.853856,
+              0.851392,
+              0.852672
+            ]
+          },
+          "gpu_median_delta_ms": 0.012831999999999955
+        }
+      },
+      "immutable_payload_delta_bytes": 76145500,
+      "model_plus_one_shared_target_set_delta_bytes": 381281116
+    },
+    "x29-plus": {
+      "old": {
+        "sha256": "047dd85f66aff22f34cfaca7092585a4a08b8b05b33b517654d5c7c7800684c3",
+        "triangles": 149821,
+        "vertices": 183245,
+        "atlas": [
+          2432,
+          1261
+        ],
+        "file_bytes": 35860640,
+        "texture_with_mips_payload_bytes": 32702720,
+        "mesh_payload_bytes": 11326592,
+        "immutable_payload_bytes": 44029312
+      },
+      "new": {
+        "sha256": "54a39201b7e8339baf9916ccbe612393becb15bc558833f997fda7d4d0084bb4",
+        "triangles": 159895,
+        "vertices": 189642,
+        "atlas": [
+          3968,
+          2642
+        ],
+        "file_bytes": 95647804,
+        "texture_with_mips_payload_bytes": 111817296,
+        "mesh_payload_bytes": 11780124,
+        "immutable_payload_bytes": 123597420
+      },
+      "old_baseline": "Original pre-quality-pass AGM retained before any candidate promotion; matches old.sha256, not the intermediate .65 candidate.",
+      "comparisons": {
+        "resolution": {
+          "old_target": [
+            1024,
+            1024
+          ],
+          "new_target": [
+            2048,
+            2048
+          ],
+          "raw_sha256": "746597975f44c334e6fe373807ae59ffdb8feebbe9fc1c9511fb773af9ffc631",
+          "old": {
+            "gpu_median_ms": 0.312992,
+            "gpu_p95_ms": 0.319616,
+            "cpu_submit_median_ms": 0.0167,
+            "cpu_submit_p95_ms": 0.0328,
+            "gpu_batch_medians_ms": [
+              0.309824,
+              0.313152,
+              0.312992
+            ]
+          },
+          "new": {
+            "gpu_median_ms": 0.728224,
+            "gpu_p95_ms": 0.74048,
+            "cpu_submit_median_ms": 0.0159,
+            "cpu_submit_p95_ms": 0.1199,
+            "gpu_batch_medians_ms": [
+              0.725152,
+              0.728224,
+              0.730208
+            ]
+          },
+          "gpu_median_delta_ms": 0.415232
+        },
+        "same2048": {
+          "old_target": [
+            2048,
+            2048
+          ],
+          "new_target": [
+            2048,
+            2048
+          ],
+          "raw_sha256": "d3b6421b1eeb05ec008404ded256f5cfb0fd289eb6220f8df89e53c5dbd95e43",
+          "old": {
+            "gpu_median_ms": 0.745376,
+            "gpu_p95_ms": 0.753568,
+            "cpu_submit_median_ms": 0.0162,
+            "cpu_submit_p95_ms": 0.033,
+            "gpu_batch_medians_ms": [
+              0.743872,
+              0.745376,
+              0.745504
+            ]
+          },
+          "new": {
+            "gpu_median_ms": 0.758528,
+            "gpu_p95_ms": 0.7744,
+            "cpu_submit_median_ms": 0.0159,
+            "cpu_submit_p95_ms": 0.0509,
+            "gpu_batch_medians_ms": [
+              0.757888,
+              0.758528,
+              0.758944
+            ]
+          },
+          "gpu_median_delta_ms": 0.013151999999999942
+        }
+      },
+      "immutable_payload_delta_bytes": 79568108,
+      "model_plus_one_shared_target_set_delta_bytes": 384703724
+    }
+  },
+  "provenance": {
+    "bench-final.cpp": "5a2e1e06cfb923d2550050d8fbb7f4ce2ef851bbb7d41ef1a1e5feb190e500bb",
+    "bench-final.exe": "e64f0279bbe0ebc2431b9997fb2ccec811898da24b93a30c32d118af95322937",
+    "renderer-final.lib": "1d0c17af59f6491f1134038be59dff434cfac76cc94ee75253db9295b63d2f40",
+    "memory-probe.cpp": "83fa883f99131d712b8f9454c16710ffb92903b7de80ce46d50adb893a4969b5",
+    "memory-probe.exe": "68bd2a18229f1d910b1c7b3e8569d453ee7040a366653f1b0f84fdbb526d0d39"
+  },
+  "environment": {
+    "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "Windows 11 Pro 10.0.26300",
+    "api": "D3D11 hardware device; no WARP"
+  }
+}

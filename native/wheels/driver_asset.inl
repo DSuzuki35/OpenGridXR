@@ -47,7 +47,7 @@ struct DriverAsset {
         if(!file){_close(fd);return false;}
         DriverHeader h{};
         if(!file || fread(&h,sizeof(h),1,file.get())!=1 || memcmp(h.magic,"AGDRVR1",8) ||
-           (h.version<2 || h.version>5) || !h.vertices || h.vertices>300000 || !h.indices || h.indices>1200000 ||
+           (h.version<2 || h.version>6) || !h.vertices || h.vertices>300000 || !h.indices || h.indices>1200000 ||
            h.indices%3 || !h.joints || h.joints>128 || h.frames!=241 || !h.width || !h.height ||
            h.width>2048 || h.height>2048) return false;
         if(h.version>=4 && (h.width<2 || h.width%2))return false;
@@ -76,7 +76,8 @@ struct DriverAsset {
             for(float v:fitMetadata.pelvis)if(!bounded(v))return false;
             for(float v:fitMetadata.upper)if(!std::isfinite(v) || v<.02f || v>1)return false;
             for(float v:fitMetadata.lower)if(!std::isfinite(v) || v<.02f || v>1)return false;
-            for(unsigned i=0;i<joints;i++)if(fitRoles[i]>=driver_fit::roleCount)return false;
+            const unsigned allowedRoles=h.version>=6?driver_fit::roleCount:driver_fit::legacyRoleCount;
+            for(unsigned i=0;i<joints;i++)if(fitRoles[i]>=allowedRoles)return false;
             for(const auto& frame:fitFrames)for(const auto& side:frame.points) {
                 for(const auto& p:side)if(!bounded(p.x) || !bounded(p.y) || !bounded(p.z))return false;
                 for(unsigned segment=0;segment<5;segment++)if(segment!=2) {
@@ -262,10 +263,9 @@ bool MeshRenderer::selectDriver(ID3D11Device* device,unsigned slot,const std::ws
             });
         });
         if(!driver)return false;
-        if(!driverTargets)driverTargets=std::make_unique<MeshTargets>();
         auto& d=*driver;d.torso=torso;d.legs=legs;d.dirty=true;
         const float degrees=radians*(180.f/3.14159265359f);
-        const float sampled=std::abs(degrees)>360.f?std::fmod(degrees,180.f):degrees;
+        const float sampled=std::abs(degrees)>360.f?std::fmod(degrees,360.f):degrees;
         const float frame=std::clamp(sampled/3.f+120.f,0.f,240.f);
         const unsigned a=unsigned(frame),b=std::min(a+1,240u),stride=d.joints*12;
         for(unsigned i=0;i<stride;i++) {

@@ -48,13 +48,28 @@ namespace oVRlay.SimHubLeds
             new VirtualWheelModel(3,"GXL V2",62,16,17,"DEC2C70A-4AA1-4E78-A022-2EEFE13C8A9A",typeof(DefaultColorsEditorGSIGXLV2),0,16,0),
             new VirtualWheelModel(4,"GT-MAX 32",76,24,13,"F3D8503D-9234-4A44-B842-802C9A8552ED",typeof(DefaultColorsEditorGSIGTMax),4,16,4),
             new VirtualWheelModel(5,"FPE2",66,20,17,"EFC17674-559A-44DB-8D24-C6CFD203384D",typeof(DefaultColorsEditorGSIFormulaProEliteV2),3,14,3),
-            new VirtualWheelModel(6,"Ascher Artura Ultimate",63,21,14,"FB95779F-C045-42C0-9D04-C1B3861796EB",typeof(DefaultColorsEditorAscherRacingMcLarenArturaUltimate),3,15,3)
+            new VirtualWheelModel(6,"Ascher Artura Ultimate",63,21,14,"FB95779F-C045-42C0-9D04-C1B3861796EB",typeof(DefaultColorsEditorAscherRacingMcLarenArturaUltimate),3,15,3),
+            new VirtualWheelModel(7,"Artemis",74,23,15,null,null,4,15,4),
+            new VirtualWheelModel(8,"X29+ (experimental)",45,23,15,null,null,4,15,4)
         };
 
         public IPhysicalMapper CreateMapper()
         {
             var maps = new List<IMap>();
-            if (Id == 6)
+            if (Id == 7)
+            {
+                for (int i=0;i<15;++i) maps.Add(new ButtonGroupMap(i,i<12 ? 2 : 8));
+                for (int i=0;i<3;++i) maps.Add(new EncoderMap(i));
+                for (int i=22;i>=0;--i) maps.Add(new LedMap(i));
+            }
+            else if (Id == 8)
+            {
+                // Experimental CAD-based channels. No physical X29+ descriptor exists.
+                for (int i=0;i<14;++i) maps.Add(new ButtonMap(i));
+                maps.Add(new LedRangeMap(0,23));
+                maps.Add(new ButtonGroupMap(14,8));
+            }
+            else if (Id == 6)
             {
                 for (int i=0;i<7;++i) maps.Add(new ButtonMap(i));
                 maps.Add(new RepeatGroup(new IgnoreMap(),14));
@@ -79,7 +94,7 @@ namespace oVRlay.SimHubLeds
     internal static class VirtualWheelModes
     {
         private static int mask;
-        public static void SetMask(int value) { Interlocked.Exchange(ref mask,value & 63); }
+        public static void SetMask(int value) { Interlocked.Exchange(ref mask,value & 255); }
         public static bool IsEnabled(int model) { return (Volatile.Read(ref mask) & (1 << (model-1))) != 0; }
     }
 
@@ -93,7 +108,7 @@ namespace oVRlay.SimHubLeds
         private static readonly Color[] Empty = new Color[0];
         public VirtualLedManager(int modelId)
         {
-            if(modelId<1 || modelId>6) throw new ArgumentOutOfRangeException("modelId");
+            if(modelId<1 || modelId>VirtualWheelModel.All.Length) throw new ArgumentOutOfRangeException("modelId");
             model=VirtualWheelModel.All[modelId-1]; mapper=model.CreateMapper();
         }
         public LedModuleSettings LedModuleSettings { get; set; }
@@ -146,11 +161,11 @@ namespace oVRlay.SimHubLeds
     {
         public VirtualWheelSettings(VirtualWheelModel model)
             : base("-","-","OpenGrid XR virtual "+model.Name,Enumerable.Repeat(Color.White,model.ButtonCount).ToArray(),
-                model.ButtonCount,model.RpmCount,-1,null,model.Count)
+                model.ButtonCount,model.RpmCount,model.Id==7 ? 3 : -1,null,model.Count)
         {
             DeviceDriver=new VirtualLedManager(model.Id) { LedModuleSettings=this };
             this.SetLedSplit(new LedSplit(model.Split));
-            ButtonsColorManager.ColorEditorType=model.ColorEditor;
+            if(model.ColorEditor!=null) ButtonsColorManager.ColorEditorType=model.ColorEditor;
             EnableBrightnessSection=true;
         }
     }
@@ -165,7 +180,9 @@ namespace oVRlay.SimHubLeds
             base.LoadDefaultSettings();
             // Read the matching shipped LED defaults, never a user's physical-device settings.
             string root=Path.GetDirectoryName(typeof(DevicesPlugin).Assembly.Location);
-            string path=Path.Combine(root,"DevicesDefaults",model.SourceId+".shdevice");
+            if(model.Id==8) return;
+            string path=model.Id==7 ? Path.Combine(root,"DevicesDefinitions","Embedded","GSIArtemis","defaults.json") :
+                Path.Combine(root,"DevicesDefaults",model.SourceId+".shdevice");
             if(!File.Exists(path)) return;
             var settings=JObject.Parse(File.ReadAllText(path))["Settings"];
             var leds=settings==null ? null : settings["LEDS"] ?? settings;

@@ -9,7 +9,7 @@ const { stageDriver } = require("./driver-assets.cjs");
 const { randomUUID } = require('node:crypto');
 const { createQuickMenuGateway, menuActions } = require('./quick-menu.cjs');
 
-async function createSpatialOverlays({ electron, executable, getSessions, getCar, model, hostFactory = createOverlayHost, stageDriverAsset = stageDriver, setTimer = setInterval, clearTimer = clearInterval, getMenuState, onMenuAction, onSteeringSettings }) {
+async function createSpatialOverlays({ electron, executable, getSessions, getCar, model, hostFactory = createOverlayHost, stageDriverAsset = stageDriver, wheelLightsFactory = createWheelLights, setTimer = setInterval, clearTimer = clearInterval, getMenuState, onMenuAction, onSteeringSettings }) {
   const { BrowserWindow, desktopCapturer, session, screen } = electron;
   const { effectiveOverlayRates, hasWheelScreen, hasWheelLights, hasWheelDriver, supportsDriverAxis, wheelLightDevice, spatialDefaults, overlayPlacement, overlayDriverFit, steeringDefaults, driverDefaults, spatialPositionLimits } = await import(pathToFileURL(path.join(__dirname, "../src/spatial-overlays.mjs")).href);
   const driverDirectory = electron.app?.isPackaged ? path.join(process.resourcesPath, "drivers") : path.join(__dirname, "../assets/drivers");
@@ -17,7 +17,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
   let document = null, closed = false, syncing = false, syncAgain = false, generation = 0, timer = null;
   let placementRequest = 0;
   const menuGateway = createQuickMenuGateway({setTimer,clearTimer});
-  const wheelLights=createWheelLights();
+  const wheelLights=wheelLightsFactory();
   let ledTimer=null;
   function updateWheelLights() {
     const active=[...games.values()].some(g=>[...g.sources.values()].some(s=>s.led && !s.stopped));
@@ -28,11 +28,34 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
         for(const g of games.values()) for(const s of g.sources.values()) {
           if(!s.led || s.stopped || !g.host) continue;
           const {model,device}=s.led;
-          const rgb=wheelLights.sample(device)?.toString("hex") || "";
-          if(rgb!==s.led.rgb || (rgb && now-s.led.sent>=300)) {
-            if(g.host.send({op:"wheelLights",slot:s.slot,wheelModel:model,wheelDevice:device,rgb})) {
-              s.led.rgb=rgb; s.led.sent=now;
+          if(s.led.lights) {
+            const rgb=wheelLights.sample(device)?.toString("hex") || "";
+            if(rgb!==s.led.rgb || (rgb && now-s.led.sent>=300)) {
+              if(g.host.send({op:"wheelLights",slot:s.slot,wheelModel:model,wheelDevice:device,rgb})) {
+                s.led.rgb=rgb; s.led.sent=now;
+              }
             }
+          }
+          if(s.led.ultraLink) {
+            const frame=wheelLights.sampleUltraLink(device);
+            if(frame===s.led.ultraFrame && s.led.ultraCommand) {
+              if(frame && now-s.led.ultraSent>=400 && g.host.send(s.led.ultraCommand))s.led.ultraSent=now;
+              continue;
+            }
+            const command={op:"wheelUltraLink",slot:s.slot,wheelModel:model,wheelDevice:device,available:frame?.available===true};
+            for(let i=0;i<3;i++) {
+              const encoder=command.available ? frame.encoders[i] : null;
+              const enabled=encoder?.enabled===true;
+              command['enabled'+i]=enabled;command['mode'+i]=enabled?encoder.mode:0;command['count'+i]=enabled?encoder.count:0;
+              command['value'+i]=enabled?Buffer.from(encoder.value,'utf8').toString('hex'):'';
+              for(let j=0;j<8;j++)command['name'+i+j]=enabled?Buffer.from(encoder.names[j],'utf8').toString('hex'):'';
+            }
+            const signature=JSON.stringify(command);
+            if(signature!==s.led.ultraSignature || (frame && now-s.led.ultraSent>=400)) {
+              if(!g.host.send(command))continue;
+              s.led.ultraSignature=signature;s.led.ultraSent=now;
+            }
+            s.led.ultraFrame=frame;s.led.ultraCommand=command;
           }
         }
       },33);
@@ -363,6 +386,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
               steeringInputToken: settings.steeringInput?.source === "device" ? require('./steering-input.cjs').steeringSettingsToken(settings.steeringInput) : 0,
             } : {}),
             ...(item.kind==="url" && item.wheelModel ? {wheelModel:item.wheelModel,wheelLights:hasWheelLights(item.wheelModel) && item.wheelLights===true,
+              ...(item.wheelModel==="artemis" ? {wheelUltraLink:item.wheelUltraLink===true} : {}),
               wheelAmbientLight:item.wheelAmbientLight ?? 0,
               wheelDevice:wheelLightDevice(item.wheelModel, item.wheelDevice || 0),wheelScreen:!!dashboardUrl(item)} : {}),
             ...(hasWheelDriver(item.wheelModel) ? {
@@ -387,9 +411,9 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
               current.window.webContents.setFrameRate(rates[slot]);
               current.fps=rates[slot];
             }
-            const device=configuration.wheelLights ? configuration.wheelDevice : 0;
-            if((current.led?.device || 0)!==device) {
-              current.led=device?{model:item.wheelModel,device}:null;
+            const device=configuration.wheelLights || configuration.wheelUltraLink ? configuration.wheelDevice : 0;
+            if((current.led?.device || 0)!==device || (device && (current.led?.lights!==configuration.wheelLights || current.led?.ultraLink!==configuration.wheelUltraLink))) {
+              current.led=device?{model:item.wheelModel,device,lights:configuration.wheelLights,ultraLink:configuration.wheelUltraLink}:null;
               updateWheelLights();
             }
           }
@@ -520,7 +544,11 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
             ...(item.kind === "url" && item.cockpitOcclusion === true ? { cockpitDepthActive: displaying && input?.cockpitDepthActive === true } : {}),
             ...(item.kind === "url" ? { placementMode: displaying ? input?.placementMode || 0 : 0, placementAhead: displaying ? placementPose(input?.placementAhead) : null } : {}),
             source: sourceSummary(game, item, source, displaying),
-            ...(item.wheelModel ? {ledConnected:!!(source?.led && wheelLights.sample(source.led.device)), ledError:wheelLights.error} : {}),
+            ...(item.wheelModel ? {ledConnected:!!(source?.led?.lights && wheelLights.sample(source.led.device)), ledError:wheelLights.error} : {}),
+            ...(item.wheelModel==="artemis" && source?.led?.ultraLink ? {
+              ultraLinkConnected:wheelLights.sampleUltraLink(7)?.available===true,
+              ultraLinkModes:wheelLights.sampleUltraLink(7)?.encoders.map(encoder=>encoder.enabled?encoder.names[encoder.mode-1]:"") || [],
+            } : {}),
             ...(driverError ? { driverError } : {}),
             driverFitLimited: displaying && driverReadyForRenderer && input?.driverFitLimited === true,
             status: item.wheelModel && input?.state===3 ? "layer-limit" :

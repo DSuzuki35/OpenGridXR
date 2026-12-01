@@ -2,6 +2,7 @@
 #include <d3d11.h>
 #include "wheel_resources.hpp"
 #include "driver_fit.h"
+#include "wheel_ultralink.hpp"
 #include <array>
 #include <cstdint>
 #include <future>
@@ -34,12 +35,13 @@ struct MeshEyeParameters {
     float body[4]{1,1,1,1}; // brightness, contrast, saturation, gamma.
     float target[4]{}; // full width/height, quarter width/height.
     float probeUv[4]{}; // scale.xy and offset.zw from model XY to probe UV.
+    float lightRotation[4]{0,0,0,1}; // rotating wheel into its neutral cockpit lighting frame
 };
-static_assert(sizeof(MeshEyeParameters)==224);
+static_assert(sizeof(MeshEyeParameters)==240);
 struct MeshLightsParameters {
     float colors[kModelLightCount][4]{};
     float centers[kRingCount][4]{};
-    float options[4]{}; // enabled, quarter-turn offset, physical dot start, use control mean.
+    float options[4]{}; // enabled, quarter-turn offset (+4: material atlas), physical dot start, control mean (7/8: authored CAD ink).
 };
 static_assert(sizeof(MeshLightsParameters)==1824);
 struct MeshTargets {
@@ -55,10 +57,38 @@ struct MeshTargets {
     bool prepare(ID3D11Device*,uint32_t,uint32_t,bool bloom,bool masks,uint32_t sampleCount) noexcept;
 };
 
+// Intermediate targets are shared by all slots in a size class. In particular,
+// the detailed wheels with/without a driver reuse one 2048px set instead of
+// forcing 2048/1024/1536 allocations on every alternating overlay draw.
+class MeshTargetCache {
+    MeshTargets ordinary;
+    std::unique_ptr<MeshTargets> driver,detailed;
+    std::array<bool,15> detailedUsers{};
+public:
+    void useDetailed(unsigned slot,bool enabled) {
+        detailedUsers.at(slot)=enabled;
+        bool any=false;for(bool used:detailedUsers)any=any || used;
+        if(!any)detailed.reset();
+    }
+    bool hasDetailed() const {return bool(detailed);}
+    void releaseDriver() {driver.reset();}
+    MeshTargets& select(bool withDriver,unsigned width,unsigned height) {
+        if(width==2048 && height==2048) {
+            if(!detailed)detailed=std::make_unique<MeshTargets>();
+            return *detailed;
+        }
+        if(withDriver) {
+            if(!driver)driver=std::make_unique<MeshTargets>();
+            return *driver;
+        }
+        return ordinary;
+    }
+};
+
 struct MeshAsset {
-    Com<ID3D11Buffer> vertices,indices;
-    Com<ID3D11Texture2D> atlas;
-    Com<ID3D11ShaderResourceView> atlasView;
+    Com<ID3D11Buffer> vertices,indices,tangents;
+    Com<ID3D11Texture2D> atlas,material;
+    Com<ID3D11ShaderResourceView> atlasView,materialView;
     uint32_t indexCount{},bodyIndexCount{};
     bool taggedLights{};
     float minimum[3]{},maximum[3]{},centers[kRingCount][4]{},probeUv[4]{};
@@ -68,19 +98,19 @@ struct MeshAsset {
 // Shaders and per-slot targets are shared. Only requested immutable models get
 // GPU resources; one background load may be pending, never waited on a frame.
 struct DriverAsset;
+struct WheelLabels;
 class MeshRenderer {
     Com<ID3D11DeviceContext> deferred;
-    Com<ID3D11VertexShader> vertex,postVertex;
+    Com<ID3D11VertexShader> vertex,tangentVertex,postVertex;
     Com<ID3D11PixelShader> pixel,emissionPixel,downsamplePixel,horizontalPixel,verticalPixel,compositePixel,copyPixel;
     Com<ID3D11PixelShader> bodyPixel,bodyEmissionPixel;
-    Com<ID3D11InputLayout> layout;
-    Com<ID3D11Buffer> constants,lightConstants;
-    Com<ID3D11SamplerState> sampler;
+    Com<ID3D11InputLayout> layout,tangentLayout;
+    Com<ID3D11Buffer> constants,lightConstants,labelConstants;
+    Com<ID3D11SamplerState> sampler,labelSampler;
     Com<ID3D11RasterizerState> rasterizer;
     Com<ID3D11DepthStencilState> depthState,noDepthState;
     uint32_t samples{1};
-    MeshTargets targets;
-    std::unique_ptr<MeshTargets> driverTargets;
+    MeshTargetCache targetCache;
     bool coloredLights{},pipelineReady{},lightsNeedUpload{};
     MeshLightsParameters lights{};
     WheelMeshCache<MeshAsset> models;
@@ -88,6 +118,10 @@ class MeshRenderer {
     WheelMeshCache<DriverAsset> drivers;
     DriverAsset* driver{};
     bool fitLimitedState{};
+    unsigned activeSlot{},activeKind{};
+    std::shared_ptr<WheelLabels> labels;
+    bool labelsIdle() const noexcept;
+    void forgetLabels(unsigned slot) noexcept;
 public:
     bool initializePipeline(ID3D11Device*) noexcept;
     bool selectModel(ID3D11Device*,unsigned slot,const std::wstring& path,unsigned kind,unsigned deviceKind) noexcept;
@@ -97,18 +131,20 @@ public:
     bool driverFitLimited() const noexcept;
     void forgetDriver(unsigned slot) {
         drivers.forget(slot);driver=nullptr;fitLimitedState=false;drivers.collect();
-        if(!drivers.hasAssets())driverTargets.reset();
+        if(!drivers.hasAssets())targetCache.releaseDriver();
     }
     bool driverFailed(unsigned slot) const {return drivers.failed(slot);}
     bool failed(unsigned slot) const {return models.failed(slot);}
-    void forgetModel(unsigned slot) {models.forget(slot);forgetDriver(slot);active=nullptr;}
+    void releaseDetailedTargets(unsigned slot) {targetCache.useDetailed(slot,false);}
+    void forgetModel(unsigned slot) {models.forget(slot);forgetDriver(slot);forgetLabels(slot);targetCache.useDetailed(slot,false);active=nullptr;}
     bool ready() const noexcept { return pipelineReady && active && active->indexCount && active->atlasView; }
     bool idle() const {
-        return models.idle() && drivers.idle();
+        return models.idle() && drivers.idle() && labelsIdle();
     }
     // Called per selected model/stereo pair. Both eyes use the same snapshot,
     // including when IPC is contended and the previous sample has expired.
     void setLights(bool enabled,const ModelLightsFrame&,uint64_t now) noexcept;
+    void setUltraLink(ID3D11Device*,bool enabled,const og::WheelUltraLinkFrame&,uint64_t now) noexcept;
     // Derive the exact aperture for this eye from all eight model box corners.
     // Eye position, size and model transform must already be populated.
     bool aperture(MeshEyeParameters&,const float* visiblePlane=nullptr) const noexcept;

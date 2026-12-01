@@ -16,16 +16,31 @@ In **Spatial overlays**, add a source and choose **3D wheel**. Select a bundled 
 | GSI GT-MAX 32 | 320 mm | Yes |
 | GSI FPE2 | 300 mm | Yes |
 | Ascher Artura Ultimate | 300 mm | Yes |
+| GSI Artemis | 289 mm | Yes |
+| GSI X29+ | 291 mm | — |
 
 The Ascher Artura model was provided by Martin Ascher. It includes the supplied muted materials and shaft offset, a fitted SimHub display, 21 shift lights and 14 illuminated button symbols. Light colors follow SimHub’s Artura Ultimate device output.
 
-All six built-in wheels can show an optional **Driver (experimental)** with gloved hands, themed sleeves and optional torso/legs. Anatomy and regripping are still approximate; custom imports are not supported. [Driver setup and preview](driver-test.md)
+All eight built-in wheels can show an optional **Driver (experimental)** with gloved hands, themed sleeves and optional torso/legs. Artemis and X29+ have individually fitted grip poses. Anatomy and regripping are still approximate; custom imports are not supported. [Driver setup and preview](driver-test.md)
+
+Artemis and X29+ use the supplied GSI realtime meshes with around 150,000 triangles each. The native renderer retains rubber and metal roughness, surface normals and view-dependent reflections in the existing drawing pass. Filtered texture levels keep fine details stable as the wheel moves. The Artemis display uses a separate live dashboard surface. X29+ LEDs use an experimental virtual profile; its physical firmware mapping has not been verified.
+
+In 1.3.0-beta.1, the three main encoders use the more detailed source mesh. Front panels, knobs and printed controls retain their original texture detail; the remaining material textures are enlarged where useful.
+
+![Artemis in OpenGrid's native renderer](images/screenshots/gsi-artemis.png)
+![X29+ in OpenGrid's native renderer](images/screenshots/gsi-x29-plus.png)
+
+*Actual renderer captures with sample dashboard data and LED colors; these are not photographs or captures of connected wheel hardware.*
 
 ## Place the wheel
 
 Center your physical wheel. Use **Place in front of me** or the position and rotation fields to align the shaft and rim. The width field controls physical wheel width in meters. **Follow steering wheel** rotates the model with the sim’s steering telemetry. The GSI meshes use their shaft origin as the pivot. For an imported model the pivot starts at its bounding-box center. Adjust the pivot offsets and steering axis tilt if necessary. Save the profile. To keep an alignment for a particular car, enable **Remember placement for this car**. [Dashboard placement controls](spatial-overlays.md#place-a-web-dashboard)
 
-The renderer draws each eye from its own viewpoint, including the back of the rim, paddles, buttons and display. In a stereo session, a wheel uses one stereo projection layer. Four-view sessions keep the pair of eye-specific quad layers. Lower the source width to reduce the wheel render resolution. The renderer caps ordinary wheels at 1024 pixels per eye; wheels with a loaded experimental driver use 1536 pixels. Enable **3D model without occlusion** to draw that wheel without testing against the game’s cockpit depth. Hands and cockpit parts will no longer hide it. This also removes its depth-processing demand; another overlay with occlusion enabled can still require that work. With the option off, the wheel uses the sim’s stereo depth when available. Benchmark both settings on your system. **Show in stream** sends the flat dashboard feed to Clean Output at the overlay’s placement. The headset receives the 3D mesh.
+The renderer draws each eye from its own viewpoint, including the back of the rim, paddles, buttons and display. In a stereo session, a wheel uses one stereo projection layer. Four-view sessions keep the pair of eye-specific quad layers. **Artemis and X29+ render at 2048 × 2048 per eye**, independently of dashboard capture size. Other models keep the existing limit of 1024 pixels per eye, or 1536 with a loaded driver. Larger targets and detailed textures increase GPU time and memory; benchmark on your headset.
+
+An isolated RTX 5090 test measured about **0.4–0.5 ms more GPU time per stereo pair** than the earlier 1024-pixel models. Model textures plus shared rendering buffers used roughly **364–367 MiB more**, excluding XR swapchains. These measurements exclude the game, driver body and cockpit occlusion; they do not predict your in-game FPS. [Method and measurements](research/wheel-quality-benchmark.json)
+
+Enable **3D model without occlusion** to draw that wheel without testing against the game’s cockpit depth. Hands and cockpit parts will no longer hide it. This also removes its depth-processing demand; another overlay with occlusion enabled can still require that work. With the option off, the wheel uses the sim’s stereo depth when available. Benchmark both settings on your system. **Show in stream** sends the flat dashboard feed to Clean Output at the overlay’s placement. The headset receives the 3D mesh.
 
 Multiple overlays using the same wheel share its geometry on the GPU. OpenGrid loads meshes and compiles shaders in the background. Disabling an overlay lets pending work finish in the background. Closing the OpenXR session joins outstanding workers before the layer releases its graphics device.
 
@@ -53,7 +68,7 @@ default source. Automatic per-car placement still needs the game's car identity.
 
 For a wheel-mounted dashboard, use **Play space** and **Follow steering wheel**. This follows steering and lets you look around naturally. Game-generated cockpit camera shake is not tracked. If the dashboard drifts on bumps, reduce in-game cockpit camera motion. **Head-locked** attaches the dashboard to your headset, including when you look away.
 
-In SimHub Dash Studio, open your dashboard’s browser display and copy its HTTP or HTTPS URL. Paste it into **Wheel display URL (optional)** and save. Localhost URLs work. On the Hyper P1, GT-MAX 32, FPE2 and Artura Ultimate, OpenGrid fits this page to the model’s display surface. Hyper SL and GXL V2 have no display.
+In SimHub Dash Studio, open your dashboard’s browser display and copy its HTTP or HTTPS URL. Paste it into **Wheel display URL (optional)** and save. Localhost URLs work. On the Hyper P1, GT-MAX 32, FPE2, Artura Ultimate and Artemis, OpenGrid fits this page to the model’s display surface. Hyper SL, GXL V2 and X29+ have no display. For Artemis, try **GSI Artemis Dash** if it is installed in SimHub.
 
 Enable **Mirror SimHub LEDs** and install the bridge from **Setup → Install SimHub bridge**. In SimHub’s **OpenGrid XR Lights** settings, choose **Connected wheel** to mirror your hardware, or **Virtual wheel** to run LED effects without that hardware. Virtual devices have separate effect profiles; your physical wheel’s settings stay unchanged. The source panel reports when colors arrive. Each model keeps its own LED layout, and the dashboard URL works independently. [Bridge setup](simhub-wheel-lights.md) · [Virtual wheel setup](simhub-virtual.md)
 

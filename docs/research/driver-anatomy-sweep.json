@@ -1,0 +1,579 @@
+{
+  "method": "The current AGD6 comparison samples actual native skinning at 961 steering positions from -360 to +360 degrees, 0.75 degrees apart, at default and one adjusted fit. Coverage measures the distance from the skeletal elbow to the sleeve on its outward bend bisector. Self-intersection compares separated UV bands of each sleeve. Area and edge ratios use the matching neutral garment as reference. Contact depth requires opposing surface-ray witnesses on the target garment. These checks sample garment geometry. Wrist side/pitch and palm axial rotation are rig-relative proxies without clinical calibration.",
+  "reproduce": "python scripts/audit-driver-anatomy.py --model artemis --joints --grasp --penetration --collision-step 0.75 --output artemis-audit.json",
+  "models": {
+    "artemis": {
+      "wheel_sha256": "7c4d68f1fd12451b3034e31cc8e21e8981e5f7c95e110d8ceccf54004a557fc9",
+      "previous": {
+        "driver_sha256": "0f6c851966c498a90d44e8b0b0f59af73969a23fda6c8be36ae46a7b402b56c2",
+        "forearm_axial_proxy_range_deg_per_side": [
+          {
+            "min": -255.75,
+            "max": 154.51
+          },
+          {
+            "min": -154.51,
+            "max": 255.75
+          }
+        ],
+        "native_elbow_drift_mm": 151.834,
+        "max_elbow_step_per_0_75_deg_mm": 262.833,
+        "max_central_torso_penetration_mm": {
+          "glove": 3.438,
+          "forearm": 94.622,
+          "distal_upper": 94.768
+        },
+        "max_opposing_limb_penetration_mm": {
+          "glove_vs_glove": 24.263,
+          "glove_vs_forearm": 0.0,
+          "glove_vs_upper_arm": 0.0,
+          "forearm_vs_forearm": 0.0,
+          "upper_arm_vs_forearm": 45.205
+        },
+        "glove_glove_contact_samples": 34,
+        "min_held_handle_contact_ratio_to_neutral": 0.32
+      },
+      "previous_regrip": {
+        "driver_sha256": "249a32149eb45ab39715d91d806238974884150a0e995ef14b141355fafa14f3",
+        "forearm_axial_proxy_range_deg_per_side": [
+          {
+            "min": -151.9,
+            "max": 144.65
+          },
+          {
+            "min": -144.65,
+            "max": 151.9
+          }
+        ],
+        "native_elbow_drift_mm": 1.377,
+        "max_elbow_step_per_0_75_deg_mm": 14.149,
+        "max_central_torso_penetration_mm": {
+          "glove": 0.0,
+          "forearm": 0.0,
+          "distal_upper": 34.771
+        },
+        "max_opposing_limb_penetration_mm": {
+          "glove_vs_glove": 17.804,
+          "glove_vs_forearm": 0.0,
+          "glove_vs_upper_arm": 0.0,
+          "forearm_vs_forearm": 0.0,
+          "upper_arm_vs_forearm": 0.0
+        },
+        "glove_glove_contact_samples": 26,
+        "min_held_handle_contact_ratio_to_neutral": 0.411,
+        "authored_release_deg": 123,
+        "authored_takeover_deg": 169,
+        "first_positive_held_contact": {
+          "steering_deg": 165.0,
+          "side": 1,
+          "arriving": true,
+          "near_vertices": 272,
+          "near_ratio_to_neutral": 0.559,
+          "former_contact_median_gap_mm": 23.55
+        },
+        "interpolated_surface_check": {
+          "poses": 961,
+          "step_deg": 0.75,
+          "opposite_sleeve_contact_pair_sample_count": 0,
+          "opposite_glove_vs_sleeve_contact_pair_sample_count": 0,
+          "central_torso_vs_glove_or_forearm_contact_pair_sample_count": 0,
+          "glove_glove_contact_poses": 104,
+          "peak_glove_glove_depth_mm": 18.102,
+          "peak_upper_sleeve_torso_depth_mm": 34.771
+        },
+        "elbow_deformation": {
+          "elbow0": {
+            "minimum_ring_area_ratio": {
+              "value": 0.6878,
+              "steering_deg": 294.0
+            },
+            "max_hinge_frame_disagreement_deg": {
+              "value": 54.59,
+              "steering_deg": -138.0
+            },
+            "nonadjacent_sleeve_bands": {
+              "sample_step_deg": 3.0,
+              "intersecting_poses": 137
+            }
+          },
+          "elbow1": {
+            "minimum_ring_area_ratio": {
+              "value": 0.6876,
+              "steering_deg": -294.0
+            },
+            "max_hinge_frame_disagreement_deg": {
+              "value": 54.59,
+              "steering_deg": 138.0
+            },
+            "nonadjacent_sleeve_bands": {
+              "sample_step_deg": 3.0,
+              "intersecting_poses": 143
+            }
+          }
+        }
+      },
+      "revised": {
+        "driver_sha256": "563883ed078fe32b5622508ce180679f5b45f6ed6f87fd371ed8492ad82aeb42",
+        "default_fit": {
+          "poses": 961,
+          "native_calibration": {
+            "requested_seat_height_distance_shoulder_factor_lean": [
+              0,
+              0,
+              1,
+              0
+            ],
+            "applied_seat_height_distance_shoulder_factor_lean": [
+              0.0,
+              0.0,
+              1.0,
+              0.0
+            ],
+            "root_correction_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "limited": false
+          },
+          "elbow_flex_deg": [
+            56.4,
+            133.04
+          ],
+          "max_motion_step_per_0_75_deg_mm": {
+            "palm": {
+              "value": 14.109,
+              "steering_deg": 144.0,
+              "side": 1
+            },
+            "wrist": {
+              "value": 14.869,
+              "steering_deg": -143.25,
+              "side": 0
+            },
+            "elbow": {
+              "value": 14.149,
+              "steering_deg": -138.0,
+              "side": 0
+            }
+          },
+          "forearm_axial_proxy_range_deg_per_side": [
+            {
+              "min": -152.72,
+              "max": 145.71
+            },
+            {
+              "min": -145.71,
+              "max": 152.72
+            }
+          ],
+          "max_hinge_frame_disagreement_deg": 0.028,
+          "minimum_elbow_ring_area_ratio": 0.8555,
+          "minimum_elbow_edge_p01_ratio": 0.5598,
+          "least_outward_elbow_coverage_mm": 19.363,
+          "exposed_elbow_count_per_side": [
+            0,
+            0
+          ],
+          "overlapping_sleeve_bands_count_by_joint": {
+            "elbow0": 0,
+            "cuff0": 0,
+            "elbow1": 0,
+            "cuff1": 0
+          },
+          "peak_central_torso_depth_mm": {
+            "glove0": 0.0,
+            "forearm0": 0.0,
+            "distal_upper0": 35.433,
+            "glove1": 0.0,
+            "forearm1": 0.0,
+            "distal_upper1": 35.534
+          },
+          "opposing_limb_peak_depth_mm": {
+            "glove0 into glove1": 18.102,
+            "glove1 into glove0": 18.102
+          },
+          "weakest_held_handle_contact_ratio": 0.384
+        },
+        "adjusted_fit": {
+          "poses": 961,
+          "native_calibration": {
+            "requested_seat_height_distance_shoulder_factor_lean": [
+              0.025,
+              0.04,
+              1.04,
+              5.0
+            ],
+            "applied_seat_height_distance_shoulder_factor_lean": [
+              0.025,
+              0.04,
+              1.04,
+              5.0
+            ],
+            "root_correction_m": [
+              -0.006311,
+              -0.018242,
+              -0.023305
+            ],
+            "limited": true
+          },
+          "elbow_flex_deg": [
+            28.03,
+            118.07
+          ],
+          "max_motion_step_per_0_75_deg_mm": {
+            "palm": {
+              "value": 14.109,
+              "steering_deg": 144.0,
+              "side": 1
+            },
+            "wrist": {
+              "value": 14.869,
+              "steering_deg": -143.25,
+              "side": 0
+            },
+            "elbow": {
+              "value": 14.491,
+              "steering_deg": 135.75,
+              "side": 1
+            }
+          },
+          "forearm_axial_proxy_range_deg_per_side": [
+            {
+              "min": -154.48,
+              "max": 147.63
+            },
+            {
+              "min": -148.45,
+              "max": 154.43
+            }
+          ],
+          "max_hinge_frame_disagreement_deg": 0.028,
+          "minimum_elbow_ring_area_ratio": 0.8415,
+          "minimum_elbow_edge_p01_ratio": 0.5579,
+          "least_outward_elbow_coverage_mm": 22.475,
+          "exposed_elbow_count_per_side": [
+            0,
+            0
+          ],
+          "overlapping_sleeve_bands_count_by_joint": {
+            "elbow0": 0,
+            "cuff0": 0,
+            "elbow1": 0,
+            "cuff1": 0
+          },
+          "peak_central_torso_depth_mm": {
+            "glove0": 0.0,
+            "forearm0": 0.0,
+            "distal_upper0": 32.777,
+            "glove1": 0.0,
+            "forearm1": 0.0,
+            "distal_upper1": 40.655
+          },
+          "opposing_limb_peak_depth_mm": {
+            "glove0 into glove1": 18.102,
+            "glove1 into glove0": 18.102
+          },
+          "weakest_held_handle_contact_ratio": 0.384
+        },
+        "authored_wrist_proxies_241_knots": {
+          "wristSideBendDegrees": [
+            -32.89,
+            29.93
+          ],
+          "wristSagittalBendDegrees": [
+            -42.48,
+            42.48
+          ]
+        }
+      }
+    },
+    "x29-plus": {
+      "wheel_sha256": "047dd85f66aff22f34cfaca7092585a4a08b8b05b33b517654d5c7c7800684c3",
+      "previous": {
+        "driver_sha256": "1cdf2a307379c3f3443a0bf19b033e7d0d04b223f56ac89564b0ae62f95e6cfe",
+        "forearm_axial_proxy_range_deg_per_side": [
+          {
+            "min": -255.57,
+            "max": 155.58
+          },
+          {
+            "min": -155.58,
+            "max": 255.57
+          }
+        ],
+        "native_elbow_drift_mm": 49.658,
+        "max_elbow_step_per_0_75_deg_mm": 54.584,
+        "max_central_torso_penetration_mm": {
+          "glove": 0.0,
+          "forearm": 96.037,
+          "distal_upper": 98.909
+        },
+        "max_opposing_limb_penetration_mm": {
+          "glove_vs_glove": 24.015,
+          "glove_vs_forearm": 0.0,
+          "glove_vs_upper_arm": 0.0,
+          "forearm_vs_forearm": 0.0,
+          "upper_arm_vs_forearm": 46.047
+        },
+        "glove_glove_contact_samples": 34,
+        "min_held_handle_contact_ratio_to_neutral": 0.242
+      },
+      "previous_regrip": {
+        "driver_sha256": "4263f35e3fa8a5c4721a10ad70884b0ae46e1cf9d3ba276abdd01ac960383cb9",
+        "forearm_axial_proxy_range_deg_per_side": [
+          {
+            "min": -151.98,
+            "max": 154.76
+          },
+          {
+            "min": -154.76,
+            "max": 151.98
+          }
+        ],
+        "native_elbow_drift_mm": 1.849,
+        "max_elbow_step_per_0_75_deg_mm": 12.815,
+        "max_central_torso_penetration_mm": {
+          "glove": 0.0,
+          "forearm": 0.0,
+          "distal_upper": 24.088
+        },
+        "max_opposing_limb_penetration_mm": {
+          "glove_vs_glove": 18.234,
+          "glove_vs_forearm": 0.0,
+          "glove_vs_upper_arm": 0.0,
+          "forearm_vs_forearm": 0.0,
+          "upper_arm_vs_forearm": 0.0
+        },
+        "glove_glove_contact_samples": 28,
+        "min_held_handle_contact_ratio_to_neutral": 0.315,
+        "authored_release_deg": 123,
+        "authored_takeover_deg": 169,
+        "first_positive_held_contact": {
+          "steering_deg": 165.0,
+          "side": 1,
+          "arriving": true,
+          "near_vertices": 494,
+          "near_ratio_to_neutral": 0.598,
+          "former_contact_median_gap_mm": 18.47
+        },
+        "interpolated_surface_check": {
+          "poses": 961,
+          "step_deg": 0.75,
+          "opposite_sleeve_contact_pair_sample_count": 0,
+          "opposite_glove_vs_sleeve_contact_pair_sample_count": 0,
+          "central_torso_vs_glove_or_forearm_contact_pair_sample_count": 0,
+          "glove_glove_contact_poses": 120,
+          "peak_glove_glove_depth_mm": 18.278,
+          "peak_upper_sleeve_torso_depth_mm": 24.088
+        },
+        "elbow_deformation": {
+          "elbow0": {
+            "minimum_ring_area_ratio": {
+              "value": 0.7114,
+              "steering_deg": 303.0
+            },
+            "max_hinge_frame_disagreement_deg": {
+              "value": 61.6609,
+              "steering_deg": -138.0
+            },
+            "nonadjacent_sleeve_bands": {
+              "sample_step_deg": 3.0,
+              "intersecting_poses": 125
+            }
+          },
+          "elbow1": {
+            "minimum_ring_area_ratio": {
+              "value": 0.7113,
+              "steering_deg": -303.0
+            },
+            "max_hinge_frame_disagreement_deg": {
+              "value": 61.6609,
+              "steering_deg": 138.0
+            },
+            "nonadjacent_sleeve_bands": {
+              "sample_step_deg": 3.0,
+              "intersecting_poses": 125
+            }
+          }
+        }
+      },
+      "revised": {
+        "driver_sha256": "8389c1a68d665e3a4368bc5fbf767407fe31eb1c754af27a3082b2bd5f8b38c1",
+        "default_fit": {
+          "poses": 961,
+          "native_calibration": {
+            "requested_seat_height_distance_shoulder_factor_lean": [
+              0,
+              0,
+              1,
+              0
+            ],
+            "applied_seat_height_distance_shoulder_factor_lean": [
+              0.0,
+              0.0,
+              1.0,
+              0.0
+            ],
+            "root_correction_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "limited": false
+          },
+          "elbow_flex_deg": [
+            57.66,
+            128.17
+          ],
+          "max_motion_step_per_0_75_deg_mm": {
+            "palm": {
+              "value": 11.976,
+              "steering_deg": 139.5,
+              "side": 1
+            },
+            "wrist": {
+              "value": 12.903,
+              "steering_deg": 139.5,
+              "side": 1
+            },
+            "elbow": {
+              "value": 12.554,
+              "steering_deg": 126.75,
+              "side": 1
+            }
+          },
+          "forearm_axial_proxy_range_deg_per_side": [
+            {
+              "min": -153.81,
+              "max": 154.76
+            },
+            {
+              "min": -154.76,
+              "max": 153.81
+            }
+          ],
+          "max_hinge_frame_disagreement_deg": 0.028,
+          "minimum_elbow_ring_area_ratio": 0.8344,
+          "minimum_elbow_edge_p01_ratio": 0.6512,
+          "least_outward_elbow_coverage_mm": 22.487,
+          "exposed_elbow_count_per_side": [
+            0,
+            0
+          ],
+          "overlapping_sleeve_bands_count_by_joint": {
+            "elbow0": 0,
+            "cuff0": 0,
+            "elbow1": 0,
+            "cuff1": 0
+          },
+          "peak_central_torso_depth_mm": {
+            "glove0": 0.0,
+            "forearm0": 0.0,
+            "distal_upper0": 23.843,
+            "glove1": 0.0,
+            "forearm1": 0.0,
+            "distal_upper1": 22.739
+          },
+          "opposing_limb_peak_depth_mm": {
+            "glove0 into glove1": 18.278,
+            "glove1 into glove0": 18.278
+          },
+          "weakest_held_handle_contact_ratio": 0.251
+        },
+        "adjusted_fit": {
+          "poses": 961,
+          "native_calibration": {
+            "requested_seat_height_distance_shoulder_factor_lean": [
+              0.025,
+              0.04,
+              1.04,
+              5.0
+            ],
+            "applied_seat_height_distance_shoulder_factor_lean": [
+              0.025,
+              0.04,
+              1.04,
+              5.0
+            ],
+            "root_correction_m": [
+              -0.007076,
+              -0.02133,
+              -0.026629
+            ],
+            "limited": true
+          },
+          "elbow_flex_deg": [
+            33.23,
+            114.23
+          ],
+          "max_motion_step_per_0_75_deg_mm": {
+            "palm": {
+              "value": 11.976,
+              "steering_deg": 139.5,
+              "side": 1
+            },
+            "wrist": {
+              "value": 12.903,
+              "steering_deg": 139.5,
+              "side": 1
+            },
+            "elbow": {
+              "value": 12.885,
+              "steering_deg": 135.75,
+              "side": 1
+            }
+          },
+          "forearm_axial_proxy_range_deg_per_side": [
+            {
+              "min": -155.56,
+              "max": 157.66
+            },
+            {
+              "min": -157.3,
+              "max": 155.81
+            }
+          ],
+          "max_hinge_frame_disagreement_deg": 0.0343,
+          "minimum_elbow_ring_area_ratio": 0.8261,
+          "minimum_elbow_edge_p01_ratio": 0.6512,
+          "least_outward_elbow_coverage_mm": 25.251,
+          "exposed_elbow_count_per_side": [
+            0,
+            0
+          ],
+          "overlapping_sleeve_bands_count_by_joint": {
+            "elbow0": 0,
+            "cuff0": 0,
+            "elbow1": 0,
+            "cuff1": 0
+          },
+          "peak_central_torso_depth_mm": {
+            "glove0": 0.0,
+            "forearm0": 0.0,
+            "distal_upper0": 21.96,
+            "glove1": 0.0,
+            "forearm1": 0.0,
+            "distal_upper1": 27.857
+          },
+          "opposing_limb_peak_depth_mm": {
+            "glove0 into glove1": 18.278,
+            "glove1 into glove0": 18.278
+          },
+          "weakest_held_handle_contact_ratio": 0.251
+        },
+        "authored_wrist_proxies_241_knots": {
+          "wristSideBendDegrees": [
+            -38.03,
+            30.2
+          ],
+          "wristSagittalBendDegrees": [
+            -41.1,
+            41.1
+          ]
+        }
+      }
+    }
+  },
+  "reproduce_adjusted_fit": "python scripts/audit-driver-anatomy.py --model artemis --joints --grasp --penetration --collision-step 0.75 --output artemis-audit.json --fit 0.025 0.04 1.04 5"
+}
