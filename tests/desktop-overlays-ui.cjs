@@ -24,7 +24,7 @@ const assert = require("node:assert/strict");
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   let app;
   try {
-    app = await _electron.launch({ executablePath: require("electron"), args: [entry], env });
+    app = await _electron.launch({ executablePath: require("electron"), args: [entry, `--user-data-dir=${path.join(dir,"data")}`], env, timeout:30000 });
     const page = await app.firstWindow(); page.setDefaultTimeout(3000);
     await page.addInitScript(() => { window.openGrid = {
       overlayStatus: async () => window.fixtureStatus || ({ items: [], shortcutErrors: [] }),
@@ -291,6 +291,8 @@ const assert = require("node:assert/strict");
     }
     for (const model of wheelModels) {
       await modelPicker.selectOption(model.id);
+      assert.equal(await page.getByRole("switch",{name:"Show in stream",exact:true}).count(),1,
+        `${model.name} can stream its model even without a dashboard`);
       const ultraLink=page.getByRole('switch',{name:'Mirror UltraLink labels',exact:true});
       assert.equal(await ultraLink.count(),model.id==='artemis'?1:0,'UltraLink controls are shown only on Artemis');
       if(model.id==='artemis') {
@@ -324,7 +326,12 @@ const assert = require("node:assert/strict");
     assert.equal(wheel.wheelName,"My rim");assert.equal(wheel.wheelDevice,5);assert.equal(wheel.wheelLights,true);
     assert.equal(wheel.wheelAmbientLight,65);
     await modelPicker.selectOption("hyper-sl");
-    assert.equal(await page.getByRole("switch",{name:"Show in stream",exact:true}).count(),0);
+    const streamWheel=page.getByRole("switch",{name:"Show in stream",exact:true});
+    assert.equal(await streamWheel.count(),1);
+    if(await streamWheel.getAttribute("aria-checked")!=="true") await streamWheel.click();
+    assert.equal((await state()).spatialOverlays.items[0].showInStream,true);
+    assert.equal(await page.locator('.spatial-visibility-badge.shared').count(),1,
+      "screenless wheel is marked for stream without a live display");
     assert.equal((await state()).spatialOverlays.items[0].url,"http://localhost:8888/dash");
     await modelPicker.selectOption("f".repeat(64));
     assert.equal(await page.getByLabel("Wheel display URL (optional)").inputValue(),"http://localhost:8888/dash");

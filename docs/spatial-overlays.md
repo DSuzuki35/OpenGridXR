@@ -95,6 +95,13 @@ Each enabled non-menu overlay has a separate **Show in stream** switch, off by d
 
 An independent keyed GPU texture ring carries selected overlays into Clean Output after the stabilized game image. It is allocated and updated only while both the source is selected and a live Clean Output consumer exists. Selecting a static dashboard can reuse its latest retained GPU image without forcing a webpage reload. Turning the switch off, clearing a source or losing its producer withdraws its cached stream image. List order controls stacking. Runtime VR layer limits do not by themselves prevent an explicitly selected source from appearing in the 2D stream.
 
+For **3D wheels**, this switch mirrors the rendered wheel and enabled driver,
+including live LEDs/display, opacity and existing cockpit occlusion. Screenless
+wheels work too. The selected eye's completed image is reused at the requested
+stream rate; there is no second wheel geometry pass. A wheel must be rendering
+successfully in VR before its image can appear in the stream. Disabling the
+switch or closing Clean Output retires its extra buffers.
+
 ## Resource controls
 
 - Sources are created only for saved, enabled overlays while a fresh OpenXR session has the overlay engine loaded. No background service starts with Windows.

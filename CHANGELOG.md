@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.3.2
+
+- **Show in stream** now includes the rendered 3D wheel, live display/LEDs and enabled experimental driver in Clean Output, including wheels without displays. It follows the selected eye and stream stabilization. Rendered pixels are reused through a bounded GPU buffer ring only while the switch and Clean Output are active.
+- Removed redundant flat-dashboard stream copies for 3D wheels and unused UI imports. No second wheel geometry pass or CPU image readback is introduced.
 
 - Improved Ascher Artura materials and matched its red/blue controls to the physical wheel. Added native animation of both 12-position rotaries and their set screws, using the Artura's default USB button mapping without requiring a steering-axis assignment.
 - Adapted the dark rubber/plastic reflection findings to GSI Artemis and X29+, with smooth material transitions that preserve metal, glass, lettering and live display/LED output. Legacy GSI meshes retain their existing diffuse materials.

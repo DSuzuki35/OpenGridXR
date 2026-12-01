@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.mjs";
 import { steeringAxes, steeringInputDefaults } from "../spatial-overlays.mjs";
 import { Button, Note, Range, Segmented, Toggle } from "./Controls.jsx";

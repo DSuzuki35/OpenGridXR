@@ -514,9 +514,9 @@ export default function SpatialOverlaysPanel({
                         <span className="spatial-source-title">
                           <strong>{item.name || "Unnamed overlay"}</strong>
                           <span
-                            className={`spatial-visibility-badge ${(item.showInStream === true && (!item.wheelModel || (hasWheelScreen(item.wheelModel) && item.url))) ? "shared" : ""}`}
+                            className={`spatial-visibility-badge ${item.showInStream === true ? "shared" : ""}`}
                           >
-                            {(item.showInStream === true && (!item.wheelModel || (hasWheelScreen(item.wheelModel) && item.url))) ? "Stream" : "VR only"}
+                            {item.showInStream === true ? "Stream" : "VR only"}
                           </span>
                         </span>
                         <small>
@@ -617,13 +617,13 @@ export default function SpatialOverlaysPanel({
                   onChange={(enabled) => edit({ enabled })}
                 />
               </div>
-              {selected.kind !== "menu" && hasWheelScreen(selected.wheelModel) && <div className="spatial-stream-visibility">
+              {selected.kind !== "menu" && <div className="spatial-stream-visibility">
                 <Toggle
                   label="Show in stream"
                   bindingAction={`spatialOverlays.${selected.id}.showInStream`}
                   checked={selected.showInStream === true}
                   onChange={(showInStream) => edit({ showInStream })}
-                  description={selected.wheelModel ? "Show the flat dashboard feed at the wheel position in Clean Output." : "Show this VR overlay in Clean Output at its VR position."}
+                  description={selected.wheelModel ? "Show the 3D wheel, its display, LEDs and enabled driver in Clean Output." : "Show this VR overlay in Clean Output at its VR position."}
                 />
                 <p className="selection-hint">
                   Requires the overlay to be enabled. Extra GPU copies only

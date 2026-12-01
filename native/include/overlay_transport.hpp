@@ -7,7 +7,7 @@
 #include <windows.h>
 namespace og {
 constexpr unsigned overlay_count = 15;
-constexpr std::uint32_t overlay_transport_version = 16;
+constexpr std::uint32_t overlay_transport_version = 17;
 enum class OverlayState : std::uint32_t {
     Waiting,
     Ready,
@@ -24,6 +24,14 @@ struct OverlayPose {
     std::uint32_t valid{}, pixelWidth{}, pixelHeight{};
     std::uint64_t sourceRevision{}, configRevision{}, sourceGeneration{}, recenter{}, space{};
     float orientation[4]{0, 0, 0, 1}, position[3]{}, width{}, height{};
+};
+// Rendered wheel/driver pixels are owned by the XR consumer process, not the
+// web capture host. Pose and image identity travel together through the ring.
+struct WheelStreamFrame {
+    OverlayFrame pixels;
+    OverlayPose pose;
+    std::uint64_t tick{};
+    std::uint32_t eye{};
 };
 struct DesktopPointer {
     std::uint32_t valid{}, source{}; // 1 head
@@ -45,6 +53,8 @@ struct OverlaySlot {
     OverlayState state{OverlayState::Waiting};
     std::uint32_t showInStream{}, streamCurrent{};
     std::array<OverlayFrame, 2> streamFrames;
+    std::uint32_t wheelStreamCurrent{};
+    std::array<WheelStreamFrame, 2> wheelStreamFrames;
     OverlayPose pose;
     std::uint32_t desktopMode{};
     std::int32_t desktopX{}, desktopY{}, desktopWidth{}, desktopHeight{};
@@ -80,6 +90,7 @@ struct OverlayShared {
     std::uint64_t focusEpoch{};
     std::uint32_t streamConsumerPid{};
     std::uint64_t streamConsumerBeat{};
+    std::uint32_t streamEye{}, streamFps{60};
     // The host invalidates retained VR images before changing publisher or presentation
     // controls under the IPC mutex. Pixel updates to the same source keep this epoch.
     alignas(8) LONG64 presentationEpoch{};

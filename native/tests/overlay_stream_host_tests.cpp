@@ -168,6 +168,27 @@ int main(int argc, char **argv) {
         host.command(parse(R"({"op":"configure","slot":0,"enabled":true,"showInStream":true})"));
         host.tick();
         check(bool(host.streamPending[0]), "static reselect begins retained-pixel copy");
+        host.command(parse(R"({"op":"configure","slot":0,"enabled":true,"sourceKind":"url","wheelModel":"artemis","wheelDevice":7,"showInStream":true})"));
+        for (unsigned i = 0; i < 200 && host.streamPending[0]; ++i) {
+            host.tick();
+            Sleep(2);
+        }
+        check(!host.streamPending[0] && !host.streamBuffers[0][0] && !host.streamBuffers[0][1] &&
+                  data->slots[0].streamFrames[0].generation == 0 &&
+                  data->slots[0].streamFrames[1].generation == 0,
+              "wheel selection retires pending flat dashboard stream copies");
+        check(data->slots[0].frames[data->slots[0].current].generation == vrFrame.generation &&
+                  bool(host.buffers[0][data->slots[0].current]),
+              "wheel selection preserves the dashboard texture used by VR wheel rendering");
+        generation = host.generation;
+        for (unsigned i = 0; i < 10; ++i)
+            host.tick();
+        check(host.generation == generation && !host.streamPending[0] &&
+                  !host.streamBuffers[0][0] && !host.streamBuffers[0][1],
+              "3D wheel stream source never allocates redundant flat dashboard copies");
+        host.command(parse(R"({"op":"configure","slot":0,"enabled":true,"showInStream":true})"));
+        host.tick();
+        check(bool(host.streamPending[0]), "leaving wheel source resumes flat dashboard streaming");
         host.command(parse(R"({"op":"clear","slot":0})"));
         for (unsigned i = 0; i < 200 && host.streamPending[0]; ++i) {
             host.tick();

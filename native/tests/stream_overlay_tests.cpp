@@ -271,6 +271,150 @@ int main(int argc, char **argv) {
         edit([](auto &d) { d.slots[0].showInStream = 1; });
         auto pixels = render();
         check(pixel(pixels) == 0xff0000ff, "selected RGBA source appears");
+        // A wheel source must not silently become its flat dashboard in Output.
+        edit([](auto &d) { d.slots[0].wheelModel[0] = 'w'; });
+        check(pixel(render()) == 0xff000000, "wheel without rendered pixels never falls back to dashboard");
+        // The XR consumer owns these NT handles. Use an invalid web owner PID
+        // so opening from the dashboard producer cannot accidentally pass.
+        Texture wheelTexture;
+        D3D11_TEXTURE2D_DESC wheelDesc{};
+        wheelDesc.Width = 4096;
+        wheelDesc.Height = 16;
+        wheelDesc.ArraySize = wheelDesc.MipLevels = wheelDesc.SampleDesc.Count = 1;
+        wheelDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        wheelDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        wheelDesc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+        check(SUCCEEDED(device->CreateTexture2D(&wheelDesc, nullptr, &wheelTexture.image)) &&
+                  SUCCEEDED(wheelTexture.image.As(&wheelTexture.key)), "4096 wheel shared texture");
+        ComPtr<IDXGIResource1> wheelResource;
+        wheelTexture.image.As(&wheelResource);
+        check(SUCCEEDED(wheelResource->CreateSharedHandle(nullptr,
+                  DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr,
+                  &wheelTexture.handle)), "wheel shared handle");
+        check(wheelTexture.key->AcquireSync(0, 0) == S_OK, "wheel producer owns key");
+        std::vector<uint32_t> wheelPixels(4096 * 16, 0x800000ff);
+        for (unsigned y = 0; y < 16; ++y)
+            std::fill_n(wheelPixels.data() + y * 4096 + 3072, 1024, 0x8000ff00);
+        context->UpdateSubresource(wheelTexture.image.Get(), 0, nullptr, wheelPixels.data(), 4096 * 4, 0);
+        context->Flush();
+        wheelTexture.key->ReleaseSync(1);
+        captured.overlays[0].pixelWidth = 4096;
+        captured.overlays[0].wheelGeneration = 30;
+        captured.overlays[0].wheelFrameId = 40;
+        captured.overlayConsumerPid = GetCurrentProcessId();
+        captured.overlayProducerPid = 0xfffffffe;
+        ComPtr<ID3D11Texture2D> wheelDepth;
+        D3D11_TEXTURE2D_DESC wheelDepthDesc{};
+        wheelDepthDesc.Width = wheelDepthDesc.Height = wheelDepthDesc.ArraySize =
+            wheelDepthDesc.MipLevels = wheelDepthDesc.SampleDesc.Count = 1;
+        wheelDepthDesc.Format = DXGI_FORMAT_R32_FLOAT;
+        wheelDepthDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        float foreground = 0;
+        D3D11_SUBRESOURCE_DATA wheelDepthData{&foreground, sizeof(float), 0};
+        check(SUCCEEDED(device->CreateTexture2D(&wheelDepthDesc, &wheelDepthData, &wheelDepth)) &&
+                  SUCCEEDED(device->CreateShaderResourceView(wheelDepth.Get(), nullptr, &depthView)),
+              "foreground depth for wheel already masked in XR");
+        captured.depth.texture = captured.depth.generation = 1;
+        captured.depth.width = captured.depth.height = 1;
+        captured.depth.fov[0] = captured.depth.fov[3] = -1;
+        captured.depth.fov[1] = captured.depth.fov[2] = 1;
+        captured.depth.maxDepth = 1;
+        captured.depth.invNear = 2;
+        auto publishWheel = [&](unsigned eye) {
+            edit([&](auto &state) {
+                state.producerPid = captured.overlayProducerPid;
+                state.producerBeat = state.consumerBeat = GetTickCount64();
+                state.consumerPid = GetCurrentProcessId();
+                auto &slot = state.slots[0];
+                slot.opacity = .25f; // Already applied to rendered mesh pixels.
+                slot.cockpitOcclusion = 1;
+                slot.wheelStreamCurrent = 1; // Matching prior frame remains in buffer 0.
+                auto &w = slot.wheelStreamFrames[0];
+                w.pixels = {30, reinterpret_cast<uint64_t>(wheelTexture.handle), 40,
+                            4096, 16, DXGI_FORMAT_R8G8B8A8_UNORM};
+                w.eye = eye;
+                w.tick = GetTickCount64();
+                w.pose.valid = 1;
+                w.pose.pixelWidth = 4096;
+                w.pose.pixelHeight = 16;
+                w.pose.sourceRevision = slot.sourceRevision;
+                slot.frames[0].generation = w.pose.sourceGeneration = 50;
+                w.pose.configRevision = slot.revision;
+                w.pose.recenter = slot.recenter;
+                slot.wheelStreamFrames[1] = w;
+                slot.wheelStreamFrames[1].pixels.frameId = 41;
+            });
+        };
+        for (unsigned eye : {0u, 1u}) {
+            captured.captureEye = eye;
+            captured.fps = eye ? 999 : 0;
+            publishWheel(eye);
+            auto wheelColor = pixel(render(true));
+            check((wheelColor & 255) >= 127 && (wheelColor & 255) <= 128 &&
+                      ((wheelColor >> 16) & 255) >= 127 && ((wheelColor >> 16) & 255) <= 128,
+                  "both eyes import XR wheel pixels and premultiply alpha once without second opacity");
+            check(((pixel(render(), 65, 50) >> 8) & 255) >= 127,
+                  "4096 wheel texture retains pixels beyond the desktop stream size limit");
+            renderer.suspend();
+            edit([](auto &state) {
+                check(!state.streamConsumerPid && !state.streamConsumerBeat,
+                      "suspend withdraws stream demand during pause and fallback");
+                state.slots[0].wheelStreamFrames = {};
+            });
+            check(pixel(render()) == 0xff000000,
+                  "suspend discards cached wheel pixels even when capture still references them");
+            publishWheel(eye);
+            check((pixel(render()) & 255) >= 127,
+                  "resume reacquires wheel textures without rebuilding the output renderer");
+            edit([](auto &state) { state.slots[0].wheelStreamFrames[0] = {}; });
+            check((pixel(render()) & 255) >= 127,
+                  "capture A survives publication B and reclamation of acknowledged ring A");
+            // Change the requested eye too: a cached exact frame from the old
+            // eye must not survive the selected camera change.
+            captured.captureEye = 1 - eye;
+            edit([&](auto &state) {
+                check(state.streamEye == eye && state.streamFps == (eye ? 120u : 1u),
+                      "Output advertises selected capture eye and bounded output rate");
+            });
+            check(pixel(render()) == 0xff000000, "opposite wheel eye cannot use cached pixels");
+            captured.captureEye = eye;
+        }
+        publishWheel(1);
+        edit([](auto &state) { state.slots[0].wheelStreamFrames[0].tick -= 251; });
+        check(pixel(render()) == 0xff000000, "stale wheel frames never use dashboard fallback");
+        publishWheel(1);
+        edit([](auto &state) { ++state.slots[0].revision; });
+        check(pixel(render()) == 0xff000000, "changed wheel placement rejects old aperture");
+        publishWheel(1);
+        edit([](auto &state) { ++state.slots[0].recenter; });
+        check(pixel(render()) == 0xff000000, "recenter rejects old wheel aperture");
+        publishWheel(1);
+        ++captured.overlays[0].wheelFrameId;
+        // Current buffer has frame 41: first prove the exact captured identity is usable.
+        check((pixel(render()) & 255) >= 127, "matching current wheel frame is usable");
+        ++captured.overlays[0].wheelFrameId;
+        check(pixel(render()) == 0xff000000, "unpublished captured wheel identity cannot draw");
+        captured.overlays[0].wheelFrameId = 40;
+        publishWheel(1);
+        edit([](auto &state) { state.slots[0].showInStream = 0; });
+        check(pixel(render()) == 0xff000000, "disabled wheel clears immediately");
+        edit([](auto &state) { state.slots[0].showInStream = 1; state.consumerBeat = 0; });
+        check(pixel(render()) == 0xff000000, "expired XR producer clears wheel imports");
+        captured.overlays[0] = panel();
+        captured.overlayConsumerPid = 0;
+        captured.overlayProducerPid = GetCurrentProcessId();
+        captured.captureEye = 0;
+        captured.fps = 60;
+        captured.depth = {};
+        depthView.Reset();
+        edit([](auto &state) {
+            state.producerPid = GetCurrentProcessId();
+            state.consumerPid = 0;
+            state.slots[0].wheelStreamFrames = {};
+            state.slots[0].opacity = 1;
+            state.slots[0].cockpitOcclusion = 0;
+        });
+        edit([](auto &d) { d.slots[0].wheelModel = {}; });
         {
             D3D11_TEXTURE2D_DESC depthDesc{};
             depthDesc.Width = 4;

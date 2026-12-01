@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <dxgi1_2.h>
@@ -21,6 +22,8 @@ cbuffer Settings : register(b0) {
     float2 depthSize;
     float opacity;
     uint useDepth;
+    uint straightAlpha;
+    float3 padding;
 };
 struct V {
     float4 position : SV_Position;
@@ -52,7 +55,9 @@ float4 ps(V v) : SV_Target {
             }
         }
     }
-    return image.SampleLevel(imageSampler, v.uv, 0) * opacity;
+    float4 color = image.SampleLevel(imageSampler, v.uv, 0);
+    if (straightAlpha) color.rgb *= color.a;
+    return color * opacity;
 }
 )";
 struct Imported {
@@ -66,18 +71,46 @@ struct Slot {
     ComPtr<ID3D11ShaderResourceView> view;
     uint64_t sourceRevision{}, generation{}, frame{};
     uint32_t width{}, height{}, format{};
-    bool ready{};
+    bool ready{}, wheel{};
+    WheelStreamFrame wheelFrame;
 };
-bool valid(const OverlaySlot &s, const OverlayFrame &f) {
-    return s.enabled && s.showInStream && s.streamCurrent < 2 && f.generation && f.handle &&
-           f.width && f.width <= 1920 && f.height && f.height <= 1080 &&
+bool valid(const OverlaySlot &s, const OverlayFrame &f, bool wheel = false) {
+    return s.enabled && s.showInStream && f.generation && f.handle &&
+           f.width && f.width <= (wheel ? 4096u : 1920u) &&
+           f.height && f.height <= (wheel ? 4096u : 1080u) &&
            (f.format == DXGI_FORMAT_R8G8B8A8_UNORM || f.format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
            std::isfinite(s.opacity) && s.opacity > 0 && s.opacity <= 1;
+}
+bool validWheel(const OverlaySlot &s, const WheelStreamFrame &w,
+                const CapturedOverlay &captured, uint32_t eye, uint64_t now) {
+    if (!captured.valid || !captured.wheelGeneration || !captured.wheelFrameId)
+        return false;
+    const auto &p = w.pose;
+    return valid(s, w.pixels, true) && w.pixels.generation == captured.wheelGeneration &&
+            w.pixels.frameId == captured.wheelFrameId && w.eye == eye &&
+            w.tick && now >= w.tick && now - w.tick <= 250 && p.valid &&
+            p.sourceRevision == s.sourceRevision && p.configRevision == s.revision &&
+            p.recenter == s.recenter &&
+            p.sourceGeneration && (p.sourceGeneration == s.frames[0].generation ||
+                                   p.sourceGeneration == s.frames[1].generation) &&
+            p.pixelWidth == w.pixels.width && p.pixelHeight == w.pixels.height &&
+            captured.sourceRevision == s.sourceRevision &&
+            captured.pixelWidth == w.pixels.width && captured.pixelHeight == w.pixels.height;
+}
+int wheelBuffer(const OverlaySlot &s, const CapturedOverlay &captured, uint32_t eye,
+                uint64_t now) {
+    for (unsigned i = 0; i < s.wheelStreamFrames.size(); ++i) {
+        if (validWheel(s, s.wheelStreamFrames[i], captured, eye, now))
+            return int(i);
+    }
+    return -1;
 }
 struct DrawConstants {
     float corners[4][4]{}, eyeCorners[4][4]{}, depthFov[4]{}, depthRange[4]{};
     float depthSize[2]{}, opacity{};
     uint32_t useDepth{};
+    uint32_t straightAlpha{};
+    float padding[3]{};
 };
 bool setDepthConstants(const SharedFrame &frame, DrawConstants &out) {
     const auto &d = frame.depth;
@@ -164,14 +197,24 @@ struct StreamOverlayRenderer::Impl {
     std::array<Slot, overlay_count> slots;
     HANDLE producerProcess{};
     uint32_t producer{};
+    HANDLE consumerProcess{};
+    uint32_t consumer{};
     uint64_t session{};
+    bool suspended{true};
     ~Impl() { reset(); }
     void clearSlots() {
         for (auto &slot : slots)
             slot = Slot{};
     }
-    void reset() {
-        if (channel && channel->lock()) {
+    void suspend() {
+        if (suspended)
+            return;
+        clearSlots();
+        presentation.expires = 0;
+        // Retry on the next idle iteration if another process briefly owns metadata.
+        if (channel) {
+            if (!channel->lock())
+                return;
             auto *d = channel->data();
             if (d->streamConsumerPid == GetCurrentProcessId()) {
                 d->streamConsumerPid = 0;
@@ -179,13 +222,22 @@ struct StreamOverlayRenderer::Impl {
             }
             channel->unlock();
         }
+        suspended = true;
+    }
+    void reset() {
+        suspend();
         clearSlots();
         presentation.expires = 0;
+        suspended = true;
         channel.reset();
         if (producerProcess)
             CloseHandle(producerProcess);
         producerProcess = nullptr;
         producer = 0;
+        if (consumerProcess)
+            CloseHandle(consumerProcess);
+        consumerProcess = nullptr;
+        consumer = 0;
         session = 0;
         state.Reset();
         raster.Reset();
@@ -250,26 +302,30 @@ struct StreamOverlayRenderer::Impl {
         if (shared.generation != f.generation || shared.handle != f.handle || !shared.texture) {
             shared = Imported{};
             HANDLE handle{};
-            if (!producerProcess ||
-                !DuplicateHandle(producerProcess, reinterpret_cast<HANDLE>(f.handle),
+            auto owner = s.wheel ? consumerProcess : producerProcess;
+            if (!owner ||
+                !DuplicateHandle(owner, reinterpret_cast<HANDLE>(f.handle),
                                  GetCurrentProcess(), &handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
                 return false;
             auto result = device1->OpenSharedResource1(handle, IID_PPV_ARGS(&shared.texture));
             CloseHandle(handle);
             if (FAILED(result) || FAILED(shared.texture.As(&shared.key)))
                 return false;
-            D3D11_TEXTURE2D_DESC desc{};
-            shared.texture->GetDesc(&desc);
-            auto typeless = f.format == DXGI_FORMAT_B8G8R8A8_UNORM ? DXGI_FORMAT_B8G8R8A8_TYPELESS
-                                                                   : DXGI_FORMAT_R8G8B8A8_TYPELESS;
-            if (desc.Width != f.width || desc.Height != f.height || desc.ArraySize != 1 ||
-                desc.MipLevels != 1 || desc.SampleDesc.Count != 1 ||
-                (desc.Format != f.format && desc.Format != typeless)) {
-                shared = Imported{};
-                return false;
-            }
             shared.generation = f.generation;
             shared.handle = f.handle;
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        shared.texture->GetDesc(&desc);
+        auto typeless = f.format == DXGI_FORMAT_B8G8R8A8_UNORM ? DXGI_FORMAT_B8G8R8A8_TYPELESS
+                                                               : DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        auto srgb = f.format == DXGI_FORMAT_B8G8R8A8_UNORM ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
+                                                           : DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        if (desc.Width != f.width || desc.Height != f.height || desc.ArraySize != 1 ||
+            desc.MipLevels != 1 || desc.SampleDesc.Count != 1 ||
+            (desc.Format != f.format && desc.Format != typeless &&
+             !(s.wheel && desc.Format == srgb))) {
+            shared = Imported{};
+            return false;
         }
         if (!s.local || s.width != f.width || s.height != f.height || s.format != f.format) {
             s.ready = false;
@@ -291,29 +347,47 @@ struct StreamOverlayRenderer::Impl {
         }
         return true;
     }
-    void update(unsigned index, const OverlaySlot &config, const OverlayFrame &f) {
+    void update(unsigned index, const OverlaySlot &config, const OverlayFrame &f,
+                unsigned buffer, bool wheel) {
         auto &s = slots[index];
-        if (s.sourceRevision != config.sourceRevision) {
+        if (s.sourceRevision != config.sourceRevision || s.wheel != wheel) {
             s = Slot{};
             s.sourceRevision = config.sourceRevision;
+            s.wheel = wheel;
         }
         if (s.ready && s.generation == f.generation && s.frame == f.frameId)
             return;
-        unsigned buffer = config.streamCurrent;
         if (!import(s, f, buffer))
             return;
-        // Recheck after importing outside the metadata lock. Only the current
-        // published buffer may use key zero (a previous Output consumed it).
-        // The producer reclaims noncurrent buffers under this same short lock.
+        // Recheck after importing outside the metadata lock. A wheel may use
+        // either exact published buffer; its producer invalidates metadata
+        // before reclaiming it under this same short lock.
         if (!channel->lock())
             return;
         const auto *d = channel->data();
         const auto &current = d->slots[index];
-        const auto &frame = current.streamFrames[buffer];
+        const auto &frame = wheel ? current.wheelStreamFrames[buffer].pixels : current.streamFrames[buffer];
         bool same = d->producerPid == producer && d->session == session && current.enabled &&
                     current.showInStream && current.sourceRevision == config.sourceRevision &&
-                    current.streamCurrent == buffer && frame.generation == f.generation &&
-                    frame.frameId == f.frameId && frame.handle == f.handle;
+                    bool(current.wheelModel[0]) == wheel && frame.generation == f.generation &&
+                    frame.frameId == f.frameId && frame.handle == f.handle &&
+                    frame.width == f.width && frame.height == f.height && frame.format == f.format;
+        if (wheel) {
+            const auto &w = current.wheelStreamFrames[buffer];
+            const auto &expected = config.wheelStreamFrames[buffer];
+            const auto tick = GetTickCount64();
+            same = same && d->consumerPid == consumer && d->consumerPid &&
+                   tick - d->consumerBeat < 3000 && d->streamConsumerPid == GetCurrentProcessId() &&
+                   tick - d->streamConsumerBeat < 3000 && tick - d->producerBeat < 3000 &&
+                   current.revision == config.revision && current.recenter == config.recenter &&
+                   (w.pose.sourceGeneration == current.frames[0].generation ||
+                    w.pose.sourceGeneration == current.frames[1].generation) &&
+                   w.tick == expected.tick && tick >= w.tick && tick - w.tick <= 250 &&
+                   w.eye == expected.eye &&
+                   std::memcmp(&w.pose, &expected.pose, sizeof(w.pose)) == 0;
+        } else {
+            same = same && current.streamCurrent == buffer;
+        }
         HRESULT acquired = WAIT_TIMEOUT;
         if (same) {
             acquired = s.imported[buffer].key->AcquireSync(1, 0);
@@ -329,6 +403,8 @@ struct StreamOverlayRenderer::Impl {
         s.generation = f.generation;
         s.frame = f.frameId;
         s.ready = true;
+        if (wheel)
+            s.wheelFrame = config.wheelStreamFrames[buffer];
     }
 };
 StreamOverlayRenderer::StreamOverlayRenderer() : impl_(std::make_unique<Impl>()) {}
@@ -352,6 +428,10 @@ bool StreamOverlayRenderer::initialize(ID3D11Device *device, ID3D11DeviceContext
         return false;
     }
     return true;
+}
+void StreamOverlayRenderer::suspend() {
+    if (impl_)
+        impl_->suspend();
 }
 void StreamOverlayRenderer::reset() {
     if (impl_)
@@ -379,6 +459,9 @@ void StreamOverlayRenderer::draw(ID3D11RenderTargetView *target, uint32_t width,
         }
         d->streamConsumerPid = GetCurrentProcessId();
         d->streamConsumerBeat = now;
+        p.suspended = false;
+        d->streamEye = std::min(captured.captureEye, 1u);
+        d->streamFps = std::clamp(captured.fps, 1u, 120u);
         p.presentation.remember(*d);
         p.channel->unlock();
     }
@@ -391,31 +474,58 @@ void StreamOverlayRenderer::draw(ID3D11RenderTargetView *target, uint32_t width,
             CloseHandle(p.producerProcess);
         p.producerProcess = nullptr;
         p.producer = 0;
+        if (p.consumerProcess)
+            CloseHandle(p.consumerProcess);
+        p.consumerProcess = nullptr;
+        p.consumer = 0;
         p.session = 0;
         return;
     }
-    if (p.producer != snapshot.producerPid || p.session != snapshot.session) {
+    if (p.producer != snapshot.producerPid || p.consumer != snapshot.consumerPid ||
+        p.session != snapshot.session) {
         p.clearSlots();
         if (p.producerProcess)
             CloseHandle(p.producerProcess);
         p.producer = snapshot.producerPid;
         p.session = snapshot.session;
         p.producerProcess = OpenProcess(PROCESS_DUP_HANDLE, FALSE, p.producer);
+        if (p.consumerProcess)
+            CloseHandle(p.consumerProcess);
+        p.consumer = snapshot.consumerPid;
+        p.consumerProcess = p.consumer ? OpenProcess(PROCESS_DUP_HANDLE, FALSE, p.consumer) : nullptr;
     }
     ComPtr<ID3DDeviceContextState> previous;
     p.context1->SwapDeviceContextState(p.state.Get(), &previous);
     // CopyResource is predicated too. Isolate both the incoming copy and draw
     // from the caller's state, then restore its display-pass bindings below.
     p.context->SetPredication(nullptr, FALSE);
+    std::array<int, overlay_count> wheelBuffers;
+    wheelBuffers.fill(-1);
     for (unsigned i = 0; i < overlay_count; ++i) {
         const auto &config = snapshot.slots[i];
-        const auto &f = config.streamFrames[config.streamCurrent < 2 ? config.streamCurrent : 0];
-        if (!valid(config, f)) {
+        const bool wheel = config.wheelModel[0] != 0;
+        if (wheel && snapshot.consumerPid && now - snapshot.consumerBeat < 3000 &&
+            snapshot.streamConsumerPid == GetCurrentProcessId() &&
+            now - snapshot.streamConsumerBeat < 3000) {
+            wheelBuffers[i] = wheelBuffer(config, captured.overlays[i], captured.captureEye, now);
+            // A capture can still reference our exact local copy after the XR
+            // producer has reclaimed its acknowledged ring buffer.
+            const auto &local = p.slots[i];
+            if (wheelBuffers[i] < 0 && local.ready && local.wheel &&
+                validWheel(config, local.wheelFrame, captured.overlays[i], captured.captureEye, now))
+                wheelBuffers[i] = -2;
+        }
+        if (wheelBuffers[i] == -2)
+            continue;
+        const unsigned buffer = wheel ? unsigned(std::max(wheelBuffers[i], 0)) : config.streamCurrent;
+        const auto &f = wheel ? config.wheelStreamFrames[buffer].pixels
+                              : config.streamFrames[buffer < 2 ? buffer : 0];
+        if ((wheel ? wheelBuffers[i] < 0 : buffer >= 2) || !valid(config, f, wheel)) {
             p.slots[i] = Slot{};
             continue;
         }
         if (live)
-            p.update(i, config, f);
+            p.update(i, config, f, buffer, wheel);
     }
     p.context->OMSetRenderTargets(1, &target, nullptr);
     p.context->OMSetBlendState(p.blend.Get(), nullptr, UINT_MAX);
@@ -439,6 +549,7 @@ void StreamOverlayRenderer::draw(ID3D11RenderTargetView *target, uint32_t width,
             continue;
         const auto &config = snapshot.slots[i];
         const auto &geometry = captured.overlays[i];
+        const bool wheel = config.wheelModel[0] != 0;
         if (captured.overlaySession != snapshot.session ||
             captured.overlayConsumerPid != snapshot.consumerPid ||
             captured.overlayProducerPid != snapshot.producerPid)
@@ -446,8 +557,12 @@ void StreamOverlayRenderer::draw(ID3D11RenderTargetView *target, uint32_t width,
         if (geometry.sourceRevision != config.sourceRevision || geometry.pixelWidth != s.width ||
             geometry.pixelHeight != s.height)
             continue;
-        constants.opacity = config.opacity;
-        constants.useDepth = depthReady && config.cockpitOcclusion;
+        if (wheel && (wheelBuffers[i] == -1 || !s.wheel ||
+                      s.generation != geometry.wheelGeneration || s.frame != geometry.wheelFrameId))
+            continue;
+        constants.opacity = wheel ? 1.f : config.opacity;
+        constants.useDepth = !wheel && depthReady && config.cockpitOcclusion;
+        constants.straightAlpha = wheel;
         if (!project(geometry, captured, warp, constants))
             continue;
         p.context->UpdateSubresource(p.constants.Get(), 0, nullptr, &constants, 0, 0);

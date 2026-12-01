@@ -24,7 +24,7 @@ Installed copies check their selected GitHub update channel at startup and every
 
 ### Choose an update channel
 
-Download the signed Windows x64 installer from the [latest stable release](https://github.com/DSuzuki35/OpenGridXR/releases/latest). Version **1.3.1** includes the earlier beta wheel improvements. After upgrading, update the runtime layer; for Artemis UltraLink and the new virtual LED profiles, also update the SimHub bridge from Setup with SimHub closed. Select the **Beta** channel only if you want preview releases as well.
+Download the signed Windows x64 installer from the [latest stable release](https://github.com/DSuzuki35/OpenGridXR/releases/latest). Version **1.3.2** adds 3D wheel streaming and the Artura/GSI material improvements. After upgrading, update the runtime layer; for Artemis UltraLink and the new virtual LED profiles, also update the SimHub bridge from Setup with SimHub closed. Select the **Beta** channel only if you want preview releases as well.
 
 In 1.1.0, open **Setup → Updates**. Choose **Stable** for regular releases or **Beta** to include preview builds. OpenGrid remembers your selection. Switching channels takes effect at the next check and never downgrades your installation.
 

@@ -26,6 +26,8 @@ class StreamOverlayRenderer {
     bool initialize(ID3D11Device *, ID3D11DeviceContext *, const std::string &game);
     void draw(ID3D11RenderTargetView *, std::uint32_t width, std::uint32_t height,
               const SharedFrame &, const vrst::Warp &, ID3D11ShaderResourceView *depth = nullptr);
+    // Drop captured textures and stream demand while preserving graphics for resume.
+    void suspend();
     void reset();
 };
 } // namespace og

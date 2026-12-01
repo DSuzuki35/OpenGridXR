@@ -711,7 +711,7 @@ struct Host {
                 if (!wasEnabled && s.desktopWidth > 0 && s.desktopHeight > 0)
                     ++s.recenter;
                 s.showInStream = s.desktopMode != 2 && c.boolean("showInStream");
-                if (!s.showInStream) {
+                if (!s.showInStream || s.wheelModel[0]) {
                     s.streamFrames = {};
                     s.streamCurrent = 0;
                     if (streamPending[slot])
@@ -849,6 +849,7 @@ struct Host {
             auto &target = *streamBuffers[index][p.buffer];
             p.sourceKey->ReleaseSync(p.sourceReturnKey);
             if (SUCCEEDED(result) && !p.cancelled && slot.enabled && slot.showInStream &&
+                !slot.wheelModel[0] &&
                 slot.sourceRevision == p.sourceRevision && streamLive()) {
                 target.key->ReleaseSync(1);
                 slot.streamFrames[p.buffer] = {
@@ -865,7 +866,10 @@ struct Host {
         if (!channel.lock())
             return;
         auto &slot = channel.data()->slots[index];
-        if (!slot.enabled || !slot.showInStream || !streamLive() || retireStream[index]) {
+        // The game renders 3D wheels into their own stream ring. Keep the dashboard
+        // texture for VR wheel materials, but do not copy it as a second flat overlay.
+        if (!slot.enabled || !slot.showInStream || slot.wheelModel[0] || !streamLive() ||
+            retireStream[index]) {
             slot.streamFrames = {};
             slot.streamCurrent = 0;
             channel.unlock();

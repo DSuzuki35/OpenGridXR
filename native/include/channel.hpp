@@ -7,7 +7,7 @@
 #include "image_processing.hpp"
 #include "channel_open_retry.hpp"
 namespace og {
-constexpr uint32_t frameMagic = 0x4f475852, frameVersion = 5;
+constexpr uint32_t frameMagic = 0x4f475852, frameVersion = 6;
 // Single-sample depth from the selected eye's subimage at this frame's display time.
 struct CapturedDepth {
     uint64_t texture{}, generation{};
@@ -20,6 +20,7 @@ struct CapturedOverlay {
     uint32_t pixelWidth{}, pixelHeight{};
     uint64_t sourceRevision{};
     float corners[4][3]{}; // TL, TR, BL, BR in the raw captured eye's camera space (-Z forward).
+    uint64_t wheelGeneration{}, wheelFrameId{}; // zero for ordinary flat overlays
 };
 struct SharedFrame {
     uint32_t magic{}, version{}, size{}, ready{}, producer{}, consumer{}, eye{}, fps{60};

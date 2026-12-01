@@ -579,8 +579,20 @@ void publish_owned(Session &s, const XrFrameEndInfo *end, const XrCompositionLay
             f->overlayProducerPid = state.producerPid;
             for (unsigned index = 0; index < og::overlay_count; ++index) {
                 const auto &slot = state.slots[index];
-                const auto &pose = slot.pose;
-                const auto &pixels = slot.frames[slot.current < 2 ? slot.current : 0];
+                const bool wheel = slot.wheelModel[0] != 0;
+                const auto &wheelFrame = slot.wheelStreamFrames[slot.wheelStreamCurrent < 2 ? slot.wheelStreamCurrent : 0];
+                const auto &pose = wheel ? wheelFrame.pose : slot.pose;
+                const auto &pixels = wheel ? wheelFrame.pixels : slot.frames[slot.current < 2 ? slot.current : 0];
+                if (wheel && (slot.wheelStreamCurrent >= 2 || wheelFrame.eye != eye ||
+                              !wheelFrame.tick || sampledAt < wheelFrame.tick ||
+                              sampledAt - wheelFrame.tick > 250 || !state.streamConsumerPid ||
+                              sampledAt - state.streamConsumerBeat >= 3000 ||
+                              !pose.sourceGeneration ||
+                              (pose.sourceGeneration != slot.frames[0].generation &&
+                               pose.sourceGeneration != slot.frames[1].generation) ||
+                              !pixels.frameId ||
+                              !pixels.handle || pixels.width > 4096 || pixels.height > 4096))
+                    continue;
                 // Each texture in one source's ring has its own resource generation.
                 // Geometry survives normal ring rotation; source/config identity and
                 // dimensions determine whether the resolved placement still applies.
@@ -596,8 +608,14 @@ void publish_owned(Session &s, const XrFrameEndInfo *end, const XrCompositionLay
                 if (XR_SUCCEEDED(s.instance->LocateSpace(reinterpret_cast<XrSpace>(pose.space),
                                                          p->space, end->displayTime, &location)) &&
                     (location.locationFlags & flags) == flags &&
-                    og::capture_overlay_corners(pose, location.pose, v.pose, f->overlays[index]))
-                    needsDepth |= slot.cockpitOcclusion != 0;
+                    og::capture_overlay_corners(pose, location.pose, v.pose, f->overlays[index])) {
+                    if (wheel) {
+                        f->overlays[index].wheelGeneration = pixels.generation;
+                        f->overlays[index].wheelFrameId = pixels.frameId;
+                    } else {
+                        needsDepth |= slot.cockpitOcclusion != 0;
+                    }
+                }
             }
         }
     }

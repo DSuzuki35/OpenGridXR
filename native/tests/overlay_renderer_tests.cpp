@@ -944,7 +944,10 @@ int main(int argc, char **argv) {
             check(channel.lock(),"configure wheel fixture");
             for(auto& item:channel.data()->slots)item={};
             auto& wheel=channel.data()->slots[0];
-            wheel.enabled=wheel.webDashboard=wheel.wheelLights=wheel.wheelDevice=wheel.wheelScreen=1;
+            wheel.enabled=wheel.webDashboard=wheel.wheelLights=wheel.wheelDevice=1;
+            // Start without dashboard pixels: streaming must initialize its
+            // own context guard even when no depth-mask/page shader is needed.
+            wheel.wheelScreen=0;
             wheel.widthMeters=.3f;wheel.z=-.45f;wheel.wheelRgb[1]=128;
             std::copy(id.begin(),id.end(),wheel.wheelModel.begin());
             wheel.frames[0]={900,reinterpret_cast<uint64_t>(handles[0]),910,32,16,DXGI_FORMAT_R8G8B8A8_UNORM};
@@ -967,6 +970,27 @@ int main(int argc, char **argv) {
             for(unsigned i=0;stack.size()!=3 && i<300;i++){Sleep(10);stack=renderWheel(true);}
             check(stack.size()==3 && stack[2]->type==XR_TYPE_COMPOSITION_LAYER_PROJECTION,
                   "native wheel publishes one stereo projection layer without eyeVisibility quads");
+            check(channel.lock(),"enable rendered wheel stream");
+            wheel.showInStream=1;
+            channel.data()->streamConsumerPid=GetCurrentProcessId();
+            channel.data()->streamConsumerBeat=GetTickCount64();
+            channel.data()->streamEye=1;
+            channel.data()->streamFps=120;
+            channel.unlock();
+            for(unsigned attempt=0;attempt<100 && !wheel.wheelStreamFrames[wheel.wheelStreamCurrent%2].pixels.frameId;++attempt) {
+                Sleep(10);stack=renderWheel(true);
+            }
+            auto publishedWheel=wheel.wheelStreamFrames[wheel.wheelStreamCurrent%2];
+            check(publishedWheel.pixels.frameId && publishedWheel.eye==1 && publishedWheel.pose.valid,
+                  "Show in stream publishes the selected eye's completed wheel pixels and aperture pose");
+            check(publishedWheel.pixels.format==DXGI_FORMAT_R8G8B8A8_UNORM &&
+                  publishedWheel.pose.pixelWidth==publishedWheel.pixels.width &&
+                  publishedWheel.pose.sourceGeneration==900,
+                  "wheel stream preserves encoded colors and source identity");
+            check(channel.lock(),"disable rendered wheel stream");wheel.showInStream=0;wheel.wheelScreen=1;channel.unlock();
+            stack=renderWheel(true);
+            check(!wheel.wheelStreamFrames[0].pixels.handle && !wheel.wheelStreamFrames[1].pixels.handle,
+                  "disabling Show in stream retires both GPU publications immediately");
             // A compositor can own either eye's next image at the zero-time wait.
             // Keep the last complete stereo pair until both new images are writable.
             auto* completedWheel=reinterpret_cast<const XrCompositionLayerProjection*>(stack[2]);

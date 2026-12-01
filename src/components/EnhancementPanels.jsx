@@ -1,12 +1,11 @@
 import {effectiveMask} from "../model.mjs";
 import { occupiedShortcuts } from "../spatial-overlays.mjs";
-import React, { useId } from "react";
+import { useId } from "react";
 import {
   Activity,
   Check,
   Eye,
   Gauge,
-  Keyboard,
   Monitor,
   Palette,
   RefreshCw,

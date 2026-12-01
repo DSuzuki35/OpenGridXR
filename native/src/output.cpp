@@ -752,6 +752,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if (paused && !cockpitOnly && idleOutput==og::OutputActivity::Wait) {
             // Leave the last composed canvas on screen. Releasing this viewer
             // stops on-demand eye copies and lets another consumer attach.
+            renderer.overlays.suspend();
             if (ownsChannel && channel.lock()) {
                 auto *f = channel.data();
                 if (f->consumer == GetCurrentProcessId()) {
@@ -807,6 +808,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         else outsideSince=0;
         const auto mode=og::chooseOutput(live,idleOutput,cockpitOnly,driving,outsideOutput,now-start,
                                          outsideSince ? now-outsideSince : 0);
+        // The last canvas remains presentable without pinning overlay textures
+        // or asking the game to copy wheels while another output mode is shown.
+        if (paused || mode!=og::OutputActivity::Scene)
+            renderer.overlays.suspend();
         if(mode==og::OutputActivity::Close)break;
         if(mode==og::OutputActivity::Wait && live && cockpitOnly) waiting=L"Waiting for the player to enter the car.";
         else if(!live && wasLive) waiting=L"Waiting for OpenGrid XR frames.";

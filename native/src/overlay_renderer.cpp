@@ -18,6 +18,7 @@
 #include "../wheels/mesh_renderer.h"
 #include "windows_memory.hpp"
 #include "wheel_projection.hpp"
+#include "wheel_stream_publisher.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -206,6 +207,7 @@ struct OverlayRenderer::Impl {
     ComPtr<ID3D11Buffer> constants;
     std::array<RuntimeSlot, overlay_count> slots;
     std::array<MaskSlot, overlay_count> masks;
+    std::array<WheelStreamPublisher, overlay_count> wheelStreams;
     ovrlay::WheelResources<ovrlay::MeshRenderer> wheelWork;
     uint64_t lastWheelRequest{};
     std::wstring wheelDirectory;
@@ -359,6 +361,7 @@ struct OverlayRenderer::Impl {
             lmuDepth(source11.Get(), session, 0, false, nullptr);
     }
     void releaseGraphics(bool sessionEnding=false) {
+        for(auto& stream:wheelStreams)stream.reset();
         wheelWork.release(sessionEnding);
         wheelPipelineFailed=false;
         if (view && api.destroySpace)
@@ -426,6 +429,8 @@ struct OverlayRenderer::Impl {
                 d->consumerBeat = 0;
                 d->active = 0;
                 for (auto &config : d->slots) {
+                    config.wheelStreamFrames={};
+                    config.wheelStreamCurrent=0;
                     config.placementMode = config.cockpitDepthActive = 0;
                     config.placementAhead = {};
                     config.pointer = {};
@@ -459,6 +464,8 @@ struct OverlayRenderer::Impl {
         d->session=sessionId;
         d->active=0;
         for (auto& config : d->slots) {
+            config.wheelStreamFrames={};
+            config.wheelStreamCurrent=0;
             config.placementMode = 0;
             config.placementAhead = {};
             config.pointer.valid=0;
@@ -521,7 +528,10 @@ struct OverlayRenderer::Impl {
             context = binding11on12->context;
             on12 = binding11on12->on12;
         }
-        if (!device || FAILED(device.As(&device1)) || FAILED(context.As(&context1)))
+        // Screenless wheels need stream copies without ever compiling the page
+        // masking shaders, so their context guard belongs to graphics setup.
+        if (!device || FAILED(device.As(&device1)) || FAILED(context.As(&context1)) ||
+            FAILED(context.As(&maskContextGuard)))
             return false;
         auto level = device->GetFeatureLevel();
         UINT flags = (device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED)
@@ -1000,7 +1010,25 @@ struct OverlayRenderer::Impl {
             bool drawn=wheels->render(device.Get(),context.Get(),texture,DXGI_FORMAT(surface.format),
                 depth?depth->eyes[eye].view:nullptr,params[eye],surface.targets[surface.acquired].Get(),
                 mask.pageView.Get(),eye,sceneProbe,config.wheelAmbientLight);
+            bool copied=false;
+            if(drawn && config.showInStream && config.opacity>0 && channel->lock()) {
+                const auto& a=params[eye].aperture;
+                const auto aperture=compose(plain.pose,{{0,0,0,1},{a[0],a[1],0}});
+                OverlayPose streamPose;
+                streamPose.valid=1;streamPose.sourceRevision=config.sourceRevision;
+                streamPose.configRevision=config.revision;streamPose.sourceGeneration=slots[slotIndex].lastGeneration;
+                streamPose.recenter=config.recenter;streamPose.space=reinterpret_cast<uint64_t>(plain.space);
+                streamPose.orientation[0]=aperture.orientation.x;streamPose.orientation[1]=aperture.orientation.y;
+                streamPose.orientation[2]=aperture.orientation.z;streamPose.orientation[3]=aperture.orientation.w;
+                streamPose.position[0]=aperture.position.x;streamPose.position[1]=aperture.position.y;
+                streamPose.position[2]=aperture.position.z;streamPose.width=a[2];streamPose.height=a[3];
+                ImmediateContextScope guard(maskContextGuard.Get());
+                copied=wheelStreams[slotIndex].copy(device.Get(),context.Get(),*channel->data(),slotIndex,
+                    config,streamPose,texture,eye,GetTickCount64());
+                channel->unlock();
+            }
             if(on12){on12->ReleaseWrappedResources(&target,1);context->Flush();}
+            else if(copied)context->Flush();
             if(!releaseTarget(surface) || !drawn)return false;
             auto& quad=mask.eyes[eye];
             quad=surface.quad;quad.space=plain.space;
@@ -1164,6 +1192,15 @@ void OverlayRenderer::append(const XrFrameEndInfo &info, bool enabled, bool shou
                           : 0;
         d->active = 0;
         const auto now = GetTickCount64();
+        if(p.context && p.maskContextGuard) {
+            ImmediateContextScope guard(p.maskContextGuard.Get());
+            for(unsigned i=0;i<overlay_count;++i)
+                p.wheelStreams[i].refresh(*d,i,p.sessionId,enabled && shouldRender && info.layerCount,
+                    p.context.Get(),now);
+        } else {
+            for(unsigned i=0;i<overlay_count;++i)
+                p.wheelStreams[i].refresh(*d,i,p.sessionId,enabled && shouldRender && info.layerCount,nullptr,now);
+        }
         const bool streamActive = d->streamConsumerPid && now - d->streamConsumerBeat < 3000;
         p.streamDepthUntil = 0;
         for (auto &config : d->slots) {
@@ -1173,7 +1210,7 @@ void OverlayRenderer::append(const XrFrameEndInfo &info, bool enabled, bool shou
                 requested |= config.cockpitOcclusion && config.opacity > 0;
                 projectionDepthRequested |= config.cockpitOcclusion && config.opacity > 0 &&
                                             config.wheelModel[0] && stereoWheels;
-                if (streamActive && config.webDashboard && config.showInStream &&
+                if (streamActive && config.webDashboard && !config.wheelModel[0] && config.showInStream &&
                     config.cockpitOcclusion && config.opacity > 0)
                     p.streamDepthUntil = now + 200;
             }
