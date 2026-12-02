@@ -13,7 +13,7 @@ struct DriverHeader {
 static_assert(sizeof(DriverHeader)==36 && sizeof(DriverVertex)==68);
 
 struct DriverAsset {
-    struct Pose {float joints[128*12]{},mount[12]{},gripMount[12]{},glove[4]{},suit[4]{};} pose;
+    struct Pose {float joints[128*12]{},mount[12]{},gripMount[12]{},glove[4]{},suit[4]{},shoulderFade[2][4]{};} pose;
     Com<ID3D11Buffer> vertices,indices,constants;
     Com<ID3D11ShaderResourceView> atlas,normalMap;
     Com<ID3D11VertexShader> vertex;
@@ -280,6 +280,7 @@ bool MeshRenderer::selectDriver(ID3D11Device* device,unsigned slot,const std::ws
         const float c=std::cos(radians),s=std::sin(radians);
         const float back[]={c,s,0,0,-s,c,0,0,0,0,1,0};
         std::copy_n(back,12,d.pose.gripMount);
+        for(auto& shoulder:d.pose.shoulderFade)std::fill_n(shoulder,4,0.f);
         d.fitLimited=false;
         if(d.calibrated) {
             driver_fit::Frame landmarks;
@@ -303,6 +304,12 @@ bool MeshRenderer::selectDriver(ID3D11Device* device,unsigned slot,const std::ws
             for(unsigned side=0;side<2;side++)safe&=std::abs(driver_fit::length(solution.wrists[side]-solution.elbows[side])-d.fitMetadata.lower[side])<.0002f;
             if(!safe) {d.fitPlan.valid=false;d.fitPlan.limited=true;fitLimitedState=true;driver=nullptr;return false;}
             d.fitLimited=solution.limited;
+            // The solved shoulders share the skinned vertices' wheel-space metres.
+            if(!torso)for(unsigned side=0;side<2;side++) {
+                const auto& s=solution.shoulders[side];
+                const float point[]={s.x,s.y,s.z,1.f};
+                std::copy_n(point,4,d.pose.shoulderFade[side]);
+            }
             for(unsigned part=0;part<4;part++)for(unsigned axis=0;axis<3;axis++) {
                 d.currentBounds[part][axis]=1e10f;d.currentBounds[part][axis+3]=-1e10f;
             }

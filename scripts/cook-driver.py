@@ -82,8 +82,33 @@ def fit_adult_arm_bind():
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
 
+def shape_forearm():
+    # The source sleeve tapers in a straight line from 44 mm radius at the
+    # elbow to 26 mm at the wrist: a bare, thin forearm inside a gauntlet that
+    # is far wider. A suited forearm keeps its muscle belly for the first third
+    # below the elbow and still fills the glove cuff. Widen each ring about
+    # its own centre; ring centres, lengths, weights and UVs are unchanged.
+    sleeve=bpy.data.objects['Arms - visibility independent']
+    rings,around=41,32
+    assert len(sleeve.data.vertices)==2*rings*around
+    elbow_ring,wrist_ring=22,40
+    for start in range(0,len(sleeve.data.vertices),around):
+        ring=(start//around)%rings
+        if ring<elbow_ring:
+            continue
+        t=(ring-elbow_ring)/(wrist_ring-elbow_ring)
+        belly=min(1,t/.25)
+        belly=belly*belly*(3-2*belly)
+        scale=1+.10*belly+.08*t
+        vertices=sleeve.data.vertices[start:start+around]
+        center=sum((v.co for v in vertices),Vector())/around
+        for vertex in vertices:
+            vertex.co=center+(vertex.co-center)*scale
+    sleeve.data.update()
+
 if compact_grip:
     fit_adult_arm_bind()
+shape_forearm()
 fit_sleeve_cuffs(bpy.data.objects['Arms - visibility independent'],body)
 x,y,z=grip_offset
 if any(grip_offset):

@@ -1,58 +1,34 @@
 {
   "format": "AGMESH1",
-  "version": 7,
+  "version": 8,
   "tangent_stride": 16,
   "vertex_stride": 36,
   "file": "artemis.agm",
-  "source": "GSI_Artemis_LOD2.glb",
+  "source": "GSI_Artemis_LOD1.glb",
   "source_package": "GSI_3D_Package.zip",
   "source_origin": "Gomez Sim Industries realtime model package supplied by the project owner",
-  "source_relative_path": "GSI_Artemis/3_Realtime/GLB/GSI_Artemis_LOD2.glb",
-  "source_lod": 2,
-  "geometry_refinement": {
-    "source": "GSI_Artemis_LOD1.glb",
-    "source_sha256": "594145b88cc1e1e46f9617302d7b22d1b9ba8a887b6dbdfbcf99a7edef3c31ba",
-    "lod": 1,
-    "parts": [
-      {
-        "source_path": "Artemis_Source/Rotary_Knobs/ARTEMIS_ROTARY_KNOB:1/ARTEMIS_ROTARY_KNOB:2_3/Solid1_3",
-        "base_triangles": 1150,
-        "triangles": 3070
-      },
-      {
-        "source_path": "Artemis_Source/Rotary_Knobs/ARTEMIS_ROTARY_KNOB:2/Solid1",
-        "base_triangles": 1150,
-        "triangles": 3068
-      },
-      {
-        "source_path": "Artemis_Source/Rotary_Knobs/ARTEMIS_ROTARY_KNOB:3/ARTEMIS_ROTARY_KNOB:2_2/Solid1_2",
-        "base_triangles": 1148,
-        "triangles": 3064
-      }
-    ],
-    "added_triangles": 5754,
-    "texture_density": 1.0,
-    "normal_maps": "Matching LOD1 source maps retained at full resolution on refined parts",
-    "source_texture_images": [
-      "GSI_Artemis_Emissive_1",
-      "GSI_Artemis_LOD1_Normal_OpenGL_1",
-      "GSI_Artemis_LOD1_ORM_1",
-      "GSI_Artemis_BaseColor_1",
-      "GSI_Artemis_LOD1_Normal_OpenGL_0",
-      "GSI_Artemis_LOD1_ORM_0",
-      "GSI_Artemis_BaseColor_0"
-    ]
+  "source_relative_path": "GSI_Artemis/3_Realtime/GLB/GSI_Artemis_LOD1.glb",
+  "source_lod": 1,
+  "texture_policy": "Supplier texel density, capped at 5.5 texels/mm on driver-facing parts and 2.6 texels/mm behind the faceplate; light-emitting controls are never reduced. The baked fallback under the live dashboard keeps 0.34x.",
+  "texture_compression": {
+    "albedo_ao": "BC7_UNORM_SRGB",
+    "normal_roughness_metal": "BC7_UNORM",
+    "mip_levels": 10,
+    "mips": "Filtered offline: linear-light albedo, vector-averaged normals, roughness widened by the lost normal variance",
+    "atlas_occupancy": 0.9487,
+    "parts_at_supplier_density": 98,
+    "parts_capped": 118
   },
-  "texture_policy": "Twice the original compact linear density, capped at source resolution; main rotary knobs retain full source resolution. Artemis grips and rear use 1.5\u20131.6x to keep the asset below 100 MiB; its live-screen fallback retains the original density.",
+  "draw_order": "Parts front to back along the driver's view; triangles ordered for the vertex cache",
   "source_units": "m",
   "source_axes": "glTF Y up, +Z toward driver; source shaft origin retained",
   "source_texture_images": [
     "GSI_Artemis_Emissive_1",
-    "GSI_Artemis_LOD2_Normal_OpenGL_1",
-    "GSI_Artemis_LOD2_ORM_1",
+    "GSI_Artemis_LOD1_Normal_OpenGL_1",
+    "GSI_Artemis_LOD1_ORM_1",
     "GSI_Artemis_BaseColor_1",
-    "GSI_Artemis_LOD2_Normal_OpenGL_0",
-    "GSI_Artemis_LOD2_ORM_0",
+    "GSI_Artemis_LOD1_Normal_OpenGL_0",
+    "GSI_Artemis_LOD1_ORM_0",
     "GSI_Artemis_BaseColor_0"
   ],
   "omitted_meshes": [
@@ -60,10 +36,10 @@
   ],
   "glass_bezel": "CAD bevel rendered as polished black glass; transparent centre omitted for dashboard",
   "normal_frame": "Blender MikkTSpace, per corner, with glTF UV V flipped for the OpenGL normal texture",
-  "production_inputs": "LOD2 exterior meshes and embedded maps, with only the three main rotary knobs and their matching embedded maps from LOD1.",
-  "source_width_m": 0.28944360092282295,
-  "width_m": 0.28944360092282295,
-  "source_triangles": 149776,
+  "production_inputs": "LOD1 exterior meshes and their matching embedded maps.",
+  "source_width_m": 0.2894481308758259,
+  "width_m": 0.2894481308758259,
+  "source_triangles": 399781,
   "source_materials": [
     "GSI_Artemis_Mat1",
     "GSI_Artemis_Mat0",
@@ -71,12 +47,12 @@
   ],
   "textures": [
     {
-      "format": "RGBA8",
+      "format": "BC7_UNORM_SRGB",
       "rgb": "sRGB base color with authored emissive ink",
       "a": "linear ambient occlusion"
     },
     {
-      "format": "RGBA8",
+      "format": "BC7_UNORM",
       "rg": "OpenGL tangent-space normal XY; Z reconstructed from the unit hemisphere",
       "b": "linear roughness",
       "a": "linear metalness"
@@ -85,26 +61,26 @@
   "kind": 7,
   "normalized_bounds": [
     [
-      -0.5000008344650269,
-      -0.37974244356155396,
-      -0.2495819330215454
+      -0.5,
+      -0.3797215223312378,
+      -0.24955198168754578
     ],
     [
-      0.49999916553497314,
-      0.20709510147571564,
-      0.1284192055463791
+      0.5,
+      0.20679844915866852,
+      0.12841719388961792
     ]
   ],
-  "vertices": 208022,
-  "indices": 471501,
-  "triangles": 157167,
+  "vertices": 415103,
+  "indices": 1205676,
+  "triangles": 401892,
   "atlas": [
-    3968,
-    2810
+    7168,
+    2816
   ],
-  "bytes": 101903820,
-  "source_sha256": "43881c2f558f93fbae668085bffe07b2517bd54da9c9a57998cbbcc2c166b1b0",
-  "sha256": "48dcc04a1e9e59c1329cff7dead16a31a1ce75df842097689d51eb14a20990ba",
+  "bytes": 80235356,
+  "source_sha256": "594145b88cc1e1e46f9617302d7b22d1b9ba8a887b6dbdfbcf99a7edef3c31ba",
+  "sha256": "c50c3236f34c9059ea459b437e9719888f97fc4ee0b27dc7a5c3c499aa2e55b8",
   "screen": {
     "width_m": 0.0936,
     "height_m": 0.05511,
@@ -121,87 +97,147 @@
   ],
   "mapped_groups": [
     {
-      "source_path": "Artemis_Source/Front_Buttons/SMALL_Button_WITH DRAFT_V1:1",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/7 1_2",
       "channels": [
-        4,
-        5
+        36
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/SMALL_Button_WITH DRAFT_V1_MIR:1",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/7 1",
       "channels": [
-        16,
-        17
+        44
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid153",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/7 1_3",
       "channels": [
-        10,
-        11
+        28
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid156",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/6 2_2",
       "channels": [
-        8,
-        9
+        35
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid156_2",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/8 0_2",
       "channels": [
-        20,
-        21
+        37
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid159",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/6 2",
       "channels": [
-        6,
-        7
+        43
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid165",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/8 0_3",
       "channels": [
-        2,
-        3
+        29
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid165_2",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/6 2_3",
       "channels": [
-        22,
-        23
+        27
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid168",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/8 0",
       "channels": [
-        1,
-        0
+        45
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid168_2",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/1 7_2",
       "channels": [
-        13,
-        12
+        38
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid171",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/5 3_2",
       "channels": [
-        18,
-        19
+        34
       ]
     },
     {
-      "source_path": "Artemis_Source/Front_Buttons/Solid177",
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/5 3",
       "channels": [
-        14,
-        15
+        42
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/1 7_3",
+      "channels": [
+        30
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/1 7",
+      "channels": [
+        46
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/5 3_3",
+      "channels": [
+        26
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/2 6_2",
+      "channels": [
+        39
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/4 4_2",
+      "channels": [
+        33
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/4 4",
+      "channels": [
+        41
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/2 6_3",
+      "channels": [
+        31
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/2 6",
+      "channels": [
+        47
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/3 5_2",
+      "channels": [
+        32
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/4 4_3",
+      "channels": [
+        25
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/3 5",
+      "channels": [
+        40
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/3 5_3",
+      "channels": [
+        24
       ]
     },
     {
@@ -213,156 +249,12 @@
       ]
     },
     {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/1 7_3",
+      "source_path": "Artemis_Source/Screen_Lights/Artemis diffuser strip^Artemis_Assembly_12_18_24_3/Solid3_2",
       "channels": [
-        30
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/2 6_3",
-      "channels": [
-        31
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/3 5_3",
-      "channels": [
-        24
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/4 4_3",
-      "channels": [
-        25
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/5 3_3",
-      "channels": [
-        26
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/6 2_3",
-      "channels": [
-        27
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/7 1_3",
-      "channels": [
-        28
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Left/Cloner_3/8 0_3",
-      "channels": [
-        29
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/1 7_2",
-      "channels": [
-        38
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/2 6_2",
-      "channels": [
-        39
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/3 5_2",
-      "channels": [
-        32
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/4 4_2",
-      "channels": [
-        33
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/5 3_2",
-      "channels": [
-        34
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/6 2_2",
-      "channels": [
-        35
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/7 1_2",
-      "channels": [
-        36
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Middle/Cloner_2/8 0_2",
-      "channels": [
-        37
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/1 7",
-      "channels": [
-        46
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/2 6",
-      "channels": [
-        47
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/3 5",
-      "channels": [
-        40
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/4 4",
-      "channels": [
-        41
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/5 3",
-      "channels": [
-        42
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/6 2",
-      "channels": [
-        43
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/7 1",
-      "channels": [
-        44
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Rotary_Lights.1/Rotary_Lights_Right/Cloner/8 0",
-      "channels": [
-        45
-      ]
-    },
-    {
-      "source_path": "Artemis_Source/Screen_Lights/Artemis diffuser strip^Artemis_Assembly_12_18_24_3/Solid1_6",
-      "channels": [
-        51,
-        52,
-        53,
-        54
+        73,
+        72,
+        71,
+        70
       ]
     },
     {
@@ -386,12 +278,96 @@
       ]
     },
     {
-      "source_path": "Artemis_Source/Screen_Lights/Artemis diffuser strip^Artemis_Assembly_12_18_24_3/Solid3_2",
+      "source_path": "Artemis_Source/Screen_Lights/Artemis diffuser strip^Artemis_Assembly_12_18_24_3/Solid1_6",
       "channels": [
-        73,
-        72,
-        71,
-        70
+        51,
+        52,
+        53,
+        54
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid159",
+      "channels": [
+        6,
+        7
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid171",
+      "channels": [
+        18,
+        19
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid177",
+      "channels": [
+        14,
+        15
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid156",
+      "channels": [
+        8,
+        9
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid153",
+      "channels": [
+        10,
+        11
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid168",
+      "channels": [
+        1,
+        0
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid165",
+      "channels": [
+        2,
+        3
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid168_2",
+      "channels": [
+        13,
+        12
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid156_2",
+      "channels": [
+        20,
+        21
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/Solid165_2",
+      "channels": [
+        22,
+        23
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/SMALL_Button_WITH DRAFT_V1_MIR:1",
+      "channels": [
+        16,
+        17
+      ]
+    },
+    {
+      "source_path": "Artemis_Source/Front_Buttons/SMALL_Button_WITH DRAFT_V1:1",
+      "channels": [
+        4,
+        5
       ]
     }
   ]

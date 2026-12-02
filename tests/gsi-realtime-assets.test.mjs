@@ -16,32 +16,42 @@ for (const [slug, channelCount, hasScreen] of [["artemis", 74, true], ["x29-plus
     assert.equal(bytes.toString("ascii", 0, 8), "AGMESH1\0");
     const [version, vertices, indices, width, height, reserved] =
       Array.from({length: 6}, (_, i) => bytes.readUInt32LE(8 + i * 4));
-    assert.deepEqual([version, reserved], [7, 0]);
+    assert.deepEqual([version, reserved], [8, 0]);
+    // Version 8 extension: mip count, DXGI formats (BC7 sRGB / BC7) and both chain sizes.
+    const [mipLevels, albedoFormat, materialFormat, albedoBytes, materialBytes, ...unused] =
+      Array.from({length: 8}, (_, i) => bytes.readUInt32LE(32 + i * 4));
+    assert.deepEqual([albedoFormat, materialFormat, ...unused], [99, 98, 0, 0, 0]);
+    const geometry = 64;
     assert.equal(report.version, version);
     assert.equal(report.tangent_stride, 16);
     assert.equal(report.textures.length, 2);
     assert.deepEqual([vertices, indices], [report.vertices, report.indices]);
     assert.deepEqual([width, height], report.atlas);
-    assert.ok(width <= 4096 && height <= 4096 && width > 0 && height > 0);
-    assert.equal(bytes.length, 32 + vertices * 52 + indices * 4 + width * height * 8);
-    assert.ok(report.triangles >= 155000 && report.triangles <= 165000,
-      "retain the compact wheel mesh while refining the three visible rotary knobs");
-    assert.equal(report.geometry_refinement.lod, 1);
-    assert.equal(report.geometry_refinement.parts.length, 3);
-    assert.equal(report.geometry_refinement.texture_density, 1);
-    assert.ok(report.geometry_refinement.added_triangles > 5000 &&
-      report.geometry_refinement.added_triangles < 11000);
-    assert.ok(report.geometry_refinement.parts.every(part =>
-      part.source_path.includes(hasScreen ? "/Rotary_Knobs/" : "/Knobs/")));
-    assert.equal(report.geometry_refinement.added_triangles,
-      report.geometry_refinement.parts.reduce((sum, part) => sum + part.triangles - part.base_triangles, 0));
+    assert.ok(width <= 8192 && height <= 8192 && width > 0 && height > 0);
+    assert.ok(width % 4 === 0 && height % 4 === 0, "Direct3D needs a block-aligned top level");
+    // Every level occupies whole 4x4 BC7 blocks of 16 bytes; dimensions halve with the D3D floor rule.
+    let chain = 0;
+    for (let level = 0; level < mipLevels; ++level) {
+      const w = width >> level, h = height >> level;
+      assert.ok(w > 0 && h > 0);
+      chain += Math.ceil(w / 4) * Math.ceil(h / 4) * 16;
+    }
+    assert.ok(mipLevels >= 8, "the atlas carries a usable offline mip chain");
+    assert.deepEqual([albedoBytes, materialBytes], [chain, chain]);
+    assert.equal(report.texture_compression.mip_levels, mipLevels);
+    assert.equal(bytes.length, geometry + vertices * 52 + indices * 4 + 2 * chain);
+    assert.ok(2 * chain < width * height * 8 / 2.9, "compressed chains with mips stay well below a third of RGBA8 without mips");
+    assert.equal(report.source_lod, 1);
+    assert.ok(report.triangles >= 395000 && report.triangles <= 405000,
+      "the supplier's LOD1 mesh supplies real bevels and round silhouettes");
+    assert.ok(report.texture_compression.parts_at_supplier_density >= 70);
     assert.equal(indices, report.triangles * 3);
     const groups = new Uint16Array(vertices);
     const bounds = Array.from({length: channelCount}, () => [Infinity, Infinity, -Infinity, -Infinity]);
     const minimum = [Infinity, Infinity, Infinity], maximum = [-Infinity, -Infinity, -Infinity];
     const screen = [];
     for (let vertex = 0; vertex < vertices; ++vertex) {
-      const offset = 32 + 36 * vertex;
+      const offset = geometry + 36 * vertex;
       for (let axis = 0; axis < 3; ++axis) {
         const value = bytes.readFloatLE(offset + 4 * axis);
         assert.ok(Number.isFinite(value) && Math.abs(value) < 1);
@@ -73,7 +83,7 @@ for (const [slug, channelCount, hasScreen] of [["artemis", 74, true], ["x29-plus
     assert.equal(Boolean(report.screen), hasScreen);
     const referencedGroups = new Set();
     for (let triangle = 0; triangle < indices; triangle += 3) {
-      const offset = 32 + vertices * 36 + triangle * 4;
+      const offset = geometry + vertices * 36 + triangle * 4;
       const a = bytes.readUInt32LE(offset), b = bytes.readUInt32LE(offset + 4), c = bytes.readUInt32LE(offset + 8);
       assert.ok(a < vertices && b < vertices && c < vertices);
       assert.equal(groups[a], groups[b]);
@@ -100,7 +110,7 @@ for (const [slug, channelCount, hasScreen] of [["artemis", 74, true], ["x29-plus
       }
       assert.ok(center(37, 1) > center(41, 1) && center(39, 0) > center(43, 0), "central rotary is clockwise");
     }
-    const tangentStart = 32 + vertices * 36 + indices * 4;
+    const tangentStart = geometry + vertices * 36 + indices * 4;
     const polarities = new Set();
     for (let vertex = 0; vertex < vertices; ++vertex) {
       const offset = tangentStart + 16 * vertex;
@@ -109,35 +119,18 @@ for (const [slug, channelCount, hasScreen] of [["artemis", 74, true], ["x29-plus
       assert.ok(sign === 1 || sign === -1);
       polarities.add(sign);
       assert.ok(Math.abs(Math.hypot(tx, ty, tz) - 1) < 1e-5);
-      const normal = 32 + 36 * vertex + 12;
+      const normal = geometry + 36 * vertex + 12;
       const dot = tx * bytes.readFloatLE(normal) + ty * bytes.readFloatLE(normal + 4) + tz * bytes.readFloatLE(normal + 8);
       assert.ok(Math.abs(dot) < 1e-5, "Mikk tangent is orthogonal to the source CAD normal");
     }
     assert.equal(polarities.size, 2, "mirrored UV islands retain their handedness");
-    const surface = tangentStart + vertices * 16 + width * height * 4;
-    const roughness = new Set(), metalness = new Set(), variation = new Set();
-    let forward = 0, sampled = 0;
-    for (let triangle = 0; triangle < indices; triangle += 3 * 47) {
-      let u = 0, v = 0, group = 0;
-      for (let corner = 0; corner < 3; ++corner) {
-        const vertex = bytes.readUInt32LE(32 + vertices * 36 + (triangle + corner) * 4);
-        const start = 32 + vertex * 36;
-        group = groups[vertex];
-        u += bytes.readFloatLE(start + 24) / 3;
-        v += bytes.readFloatLE(start + 28) / 3;
-      }
-      if (group !== 0) continue;
-      const texel = surface + 4 * (Math.min(height - 1, Math.floor(v * height)) * width
-        + Math.min(width - 1, Math.floor(u * width)));
-      const x = bytes[texel] / 127.5 - 1, y = bytes[texel + 1] / 127.5 - 1;
-      if (x*x + y*y < .5) ++forward;
-      ++sampled;
-      variation.add(bytes.readUInt16LE(texel));
-      roughness.add(bytes[texel + 2]);
-      metalness.add(bytes[texel + 3]);
-    }
-    assert.ok(forward / sampled > .8 && variation.size > 64, "tangent-space source detail survives atlas packing");
-    assert.ok(roughness.size > 48 && metalness.size > 24, "source roughness and metalness survive");
+    // BC7 blocks are opaque here; the cook measures their content. Reject an
+    // all-equal payload, which would mean an empty or unfilled atlas.
+    const material = tangentStart + vertices * 16 + albedoBytes;
+    const blocks = new Set();
+    for (let block = 0; block < width * height / 16; block += 997)
+      blocks.add(bytes.toString("hex", material + block * 16, material + block * 16 + 16));
+    assert.ok(blocks.size > 256, "normal/roughness/metal detail survives atlas packing");
     const allChannels = Array.from({length: channelCount}, (_, i) => i);
     assert.deepEqual([...referencedGroups].sort((a,b) => a-b), allChannels);
     assert.deepEqual(report.mapped_groups.flatMap(part => part.channels).sort((a,b) => a-b), allChannels);

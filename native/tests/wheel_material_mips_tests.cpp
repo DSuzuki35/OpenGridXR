@@ -1,4 +1,5 @@
 #include "../wheels/wheel_material_mips.hpp"
+#include "../wheels/wheel_compressed_atlas.hpp"
 #include <iostream>
 
 using namespace ovrlay;
@@ -48,7 +49,23 @@ int main() {
         bool rejected=false;
         try {wheelMaterialMips(flat,2,1,color);} catch(const std::invalid_argument&) {rejected=true;}
         check(rejected,"invalid byte length is rejected");
-        std::cout<<"PASS: linear sRGB, scalar channels, octahedral normals, odd extents and singleton mip chains.\n";
+        // AGMESH1 v8: block-compressed chains with offline mips.
+        std::vector<WheelCompressedLevel> blocks;
+        check(wheelCompressedLevels(7168,2816,10,26913616,blocks) && blocks.size()==10,"Artemis-sized BC7 chain is accepted");
+        check(blocks[0].pitch==7168*4 && blocks[0].bytes==std::size_t(7168)*2816 && blocks[0].offset==0,
+              "BC7 stores one byte per texel in 16-byte rows of blocks");
+        check(blocks[1].width==3584 && blocks[1].height==1408 && blocks[1].offset==blocks[0].bytes,"levels are tightly packed");
+        check(blocks[9].width==14 && blocks[9].height==5 && blocks[9].pitch==64 && blocks[9].bytes==128,
+              "a level that is not block-aligned still occupies whole blocks");
+        check(!wheelCompressedLevels(7168,2816,10,26913615,blocks) && !wheelCompressedLevels(7168,2816,9,26913616,blocks),
+              "chain byte count must match the declared levels exactly");
+        check(!wheelCompressedLevels(4098,2816,1,std::size_t(4100)*2816,blocks),"top level must be block-aligned");
+        check(!wheelCompressedLevels(8196,4096,1,std::size_t(8196)*4096,blocks) && !wheelCompressedLevels(0,4,1,0,blocks),
+              "extent limits are enforced");
+        check(!wheelCompressedLevels(16,4,4,16*4+16+16+16,blocks) && wheelCompressedLevels(16,4,3,16*4+32+16,blocks),
+              "no levels beyond the shorter axis");
+        check(!wheelCompressedLevels(64,64,15,1,blocks),"mip count is bounded");
+        std::cout<<"PASS: linear sRGB, scalar channels, octahedral normals, odd extents, singleton mip chains and compressed chain layout.\n";
         return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

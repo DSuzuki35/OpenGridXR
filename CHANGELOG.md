@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Artemis and X29+ detail:** both wheels now use GSI's 400,000-triangle realtime mesh for real bevels and round silhouettes, with the supplier's texture density on every driver-facing surface (the front shells were previously stored at 27–68%). Slanted surfaces are filtered anisotropically, and distant bevels soften instead of sparkling.
+- **Less memory, faster loading:** the two wheels' textures are stored block-compressed with ready-made mip levels (asset format AGMESH1 v8). Each wheel needs roughly 40–55 MiB of texture memory instead of about 111–118 MiB, and no longer filters mips while loading. Parts are drawn front to back.
+- **Pixels matched to the headset:** without a driver, Artemis and X29+ render at 1024, 1536 or 2048 pixels per eye, chosen from the sharpness of the game's own views. Lower-resolution headsets no longer render and resample four times the pixels they can show. Driver views keep 4096.
+- **Driver arms:** forearms keep their muscle belly below the elbow and fill the glove cuff instead of tapering to a bare wrist. With the torso hidden, the sleeves dissolve towards the shoulder instead of ending as open tubes below the eyes.
+
+Update the runtime layer after installing: older layers cannot read the new Artemis/X29+ assets. These changes are compile- and asset-checked but not yet verified in a headset.
+
 ## 1.3.2
 
 - **Show in stream** now includes the rendered 3D wheel, live display/LEDs and enabled experimental driver in Clean Output, including wheels without displays. It follows the selected eye and stream stabilization. Rendered pixels are reused through a bounded GPU buffer ring only while the switch and Clean Output are active.

@@ -74,8 +74,10 @@ public:
     }
     bool hasDetailed() const {return bool(detailed);}
     void releaseDriver() {driver.reset();}
-    MeshTargets& select(bool withDriver,unsigned width,unsigned height) {
-        if(width==2048 && height==2048) {
+    // A detailed model without a driver keeps its own set at whatever size the
+    // headset needs, so it never thrashes the targets of ordinary wheels.
+    MeshTargets& select(bool withDriver,unsigned width,unsigned height,bool detailedModel=false) {
+        if((width==2048 && height==2048) || (detailedModel && !withDriver)) {
             if(!detailed)detailed=std::make_unique<MeshTargets>();
             return *detailed;
         }

@@ -1,7 +1,7 @@
 {
   "file": "fpe2.agd",
   "bytes": 24627576,
-  "sha256": "cbd4582744e8cec321278f90569c07c9e590e444cba954e7705d6f77b8267761",
+  "sha256": "9405a934934cbc75b3a47e97fe529421a197cd18e4f46428ccb6748f46585ced",
   "format": 5,
   "vertices": 81354,
   "triangles": 101093,
@@ -47,7 +47,7 @@
   "maxWristFlexDegrees": 44.96943957079786,
   "maxWristSideBendDegrees": 44.500168384291186,
   "maxWristSagittalBendDegrees": 44.734639154433346,
-  "maxNeighbourElbowStepMm": 61.44086181875495,
+  "maxNeighbourElbowStepMm": 61.440901134888925,
   "palmAnchorRootRollLimitDegrees": 24,
   "freeHandPalmRollLimitDegrees": 35,
   "upperArmLengthsMeters": [

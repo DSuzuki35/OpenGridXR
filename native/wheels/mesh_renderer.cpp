@@ -16,6 +16,7 @@
 #include "mesh_post_shader.h"
 #include "led_color.h"
 #include "wheel_material_mips.hpp"
+#include "wheel_compressed_atlas.hpp"
 #include "wheel_label_mips.hpp"
 #include "../include/wheel_model.hpp"
 
@@ -128,6 +129,7 @@ cbuffer DriverPose : register(b2) {
     float4 mount[3]; // neutral driver to the rotating wheel, translation in metres
     float4 gripMount[3];
     float4 gloveTint, suitTint;
+    float4 shoulderFade[2]; // shoulder joints in driverPosition metres; w>0.5 while the torso is hidden
 };
 struct SkinInput {
     float3 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float part : TEXCOORD1;
@@ -321,6 +323,14 @@ float4 shaded(Varying input,out float3 emission) {
         }
     }
     rgba.rgb=casingColor(rgba.rgb,input.localXY);
+    // Without a torso the sleeves end as open tubes right below the eyes.
+    // Dissolve them towards the shoulder and never show a sleeve's inside.
+    if(input.lightGroup==1 && shoulderFade[0].w>.5) {
+        if(dot(normalize(input.normal),view)<0) discard;
+        float reach=min(distance(input.driverPosition,shoulderFade[0].xyz),
+                        distance(input.driverPosition,shoulderFade[1].xyz));
+        rgba.a*=smoothstep(.08,.25,reach);
+    }
 #else
     float3 surfaceColor=rgba.rgb;
     [branch] if(pbr && input.lightGroup!=200)
@@ -519,15 +529,30 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         if(bytes<32 || bytes>128*1024*1024 || _fseeki64(file,0,SEEK_SET)!=0) return false;
         Header h{}; if(std::fread(&h,1,sizeof(h),file)!=sizeof(h)) return false;
         arturaMaterials=kind==6 && h.version==7 && h.vertices==564102 && h.indices==564102;
-        gsiMaterials=(kind==7 || kind==8) && h.version==7;
+        gsiMaterials=(kind==7 || kind==8) && h.version>=7;
         arturaDials=kind==6 && (h.version==5 || h.version==7) && h.vertices==564102 && h.indices==564102;
-        if(std::memcmp(h.magic,"AGMESH1\0",8) || h.version<1 || h.version>7 || h.reserved ||
+        // Version 8 keeps the v7 geometry/tangent streams and replaces the two
+        // RGBA8 atlases with block-compressed chains that include their mips.
+        const bool compressed=h.version==8;
+        const uint32_t atlasLimit=compressed?8192u:4096u;
+        if(std::memcmp(h.magic,"AGMESH1\0",8) || h.version<1 || h.version>8 || h.reserved ||
            !h.vertices || h.vertices>1000000 || !h.indices || h.indices>3000000 || h.indices%3 ||
-           !h.width || !h.height || h.width>4096 || h.height>4096) return false;
-        uint64_t expected=32+uint64_t(h.vertices)*(h.version==1?sizeof(LegacyVertex):sizeof(MeshVertex))+uint64_t(h.indices)*4+uint64_t(h.width)*h.height*(h.version>=6?8:4)+(h.version==7?uint64_t(h.vertices)*16:0);
+           !h.width || !h.height || h.width>atlasLimit || h.height>atlasLimit) return false;
+        WheelAtlasExtension extension{};
+        std::vector<WheelCompressedLevel> albedoLevels,materialLevels;
+        if(compressed) {
+            if(std::fread(&extension,1,sizeof(extension),file)!=sizeof(extension)) return false;
+            if(extension.albedoFormat!=kWheelBc7Srgb || extension.materialFormat!=kWheelBc7 ||
+               extension.reserved[0] || extension.reserved[1] || extension.reserved[2] ||
+               !wheelCompressedLevels(h.width,h.height,extension.mipLevels,extension.albedoBytes,albedoLevels) ||
+               !wheelCompressedLevels(h.width,h.height,extension.mipLevels,extension.materialBytes,materialLevels)) return false;
+        }
+        const bool tangentStream=h.version>=7;
+        uint64_t expected=32+uint64_t(h.vertices)*(h.version==1?sizeof(LegacyVertex):sizeof(MeshVertex))+uint64_t(h.indices)*4+(tangentStream?uint64_t(h.vertices)*16:0)+
+            (compressed?uint64_t(sizeof(extension))+extension.albedoBytes+extension.materialBytes:uint64_t(h.width)*h.height*(h.version>=6?8:4));
         if(expected!=uint64_t(bytes)) return false;
         std::vector<MeshVertex> v(h.vertices); std::vector<uint32_t> ix(h.indices);
-        std::vector<uint8_t> pixels(size_t(h.width)*h.height*4);
+        std::vector<uint8_t> pixels(compressed?size_t(extension.albedoBytes):size_t(h.width)*h.height*4);
         if(h.version==1) {
             std::vector<LegacyVertex> legacy(h.vertices);
             if(std::fread(legacy.data(),sizeof(LegacyVertex),legacy.size(),file)!=legacy.size()) return false;
@@ -535,7 +560,7 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         } else if(std::fread(v.data(),sizeof(MeshVertex),v.size(),file)!=v.size()) return false;
         if(std::fread(ix.data(),4,ix.size(),file)!=ix.size()) return false;
         std::vector<std::array<float,4>> tangentData;
-        if(h.version==7) {
+        if(tangentStream) {
             tangentData.resize(h.vertices);
             if(std::fread(tangentData.data(),16,tangentData.size(),file)!=tangentData.size())return false;
             for(size_t i=0;i<tangentData.size();++i) {
@@ -548,7 +573,7 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         if(std::fread(pixels.data(),1,pixels.size(),file)!=pixels.size())return false;
         std::vector<uint8_t> materials;
         if(h.version>=6) {
-            materials.resize(pixels.size());
+            materials.resize(compressed?size_t(extension.materialBytes):pixels.size());
             if(std::fread(materials.data(),1,materials.size(),file)!=materials.size())return false;
         }
         float ringMin[kRingCount][2],ringMax[kRingCount][2]; bool ringUsed[kRingCount]{};
@@ -600,7 +625,7 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
                 float x=float(j&1),y=float(j>>1);
                 v.push_back({{scr.x+(x-.5f)*scr.w,scr.y+(.5f-y)*scr.h,scr.z+.00167f},
                     {0,0,1},{x,y},200});
-                if(h.version==7)tangentData.push_back({1,0,0,1});
+                if(tangentStream)tangentData.push_back({1,0,0,1});
             }
             for(unsigned j:{0u,1u,2u,1u,3u,2u}) ix.push_back(first+j);
         }
@@ -623,26 +648,34 @@ bool MeshAsset::initialize(ID3D11Device* device,const wchar_t* path,uint32_t kin
         if(FAILED(device->CreateBuffer(&bd,&initial,vertices.put()))) return false;
         bd.ByteWidth=UINT(ix.size()*4);bd.BindFlags=D3D11_BIND_INDEX_BUFFER;initial.pSysMem=ix.data();
         if(FAILED(device->CreateBuffer(&bd,&initial,indices.put()))) return false;
-        if(h.version==7) {
+        if(tangentStream) {
             bd.ByteWidth=UINT(tangentData.size()*16);bd.BindFlags=D3D11_BIND_VERTEX_BUFFER;initial.pSysMem=tangentData.data();
             if(FAILED(device->CreateBuffer(&bd,&initial,tangents.put())))return false;
         }
-        const auto albedoMips=h.version>=6?wheelMaterialMips(pixels,h.width,h.height,WheelAtlasKind::AlbedoAO):std::vector<WheelMipLevel>{};
-        const auto materialMips=h.version>=6?wheelMaterialMips(materials,h.width,h.height,h.version==7?WheelAtlasKind::TangentRoughMetal:WheelAtlasKind::NormalRoughMetal):std::vector<WheelMipLevel>{};
-        auto subresources=[&](const std::vector<uint8_t>& base,const std::vector<WheelMipLevel>& levels) {
+        // Compressed assets carry offline-filtered mips; older ones are filtered here on the loading thread.
+        const bool filterMips=h.version>=6 && !compressed;
+        const auto albedoMips=filterMips?wheelMaterialMips(pixels,h.width,h.height,WheelAtlasKind::AlbedoAO):std::vector<WheelMipLevel>{};
+        const auto materialMips=filterMips?wheelMaterialMips(materials,h.width,h.height,h.version==7?WheelAtlasKind::TangentRoughMetal:WheelAtlasKind::NormalRoughMetal):std::vector<WheelMipLevel>{};
+        auto subresources=[&](const std::vector<uint8_t>& base,const std::vector<WheelMipLevel>& levels,
+                              const std::vector<WheelCompressedLevel>& blocks) {
             std::vector<D3D11_SUBRESOURCE_DATA> data;
+            if(compressed) {
+                data.reserve(blocks.size());
+                for(const auto& level:blocks)data.push_back({base.data()+level.offset,level.pitch,0});
+                return data;
+            }
             data.reserve(levels.size()+1);
             data.push_back({base.data(),h.width*4,0});
             for(const auto& level:levels)data.push_back({level.pixels.data(),level.width*4,0});
             return data;
         };
-        const auto albedoData=subresources(pixels,albedoMips);
+        const auto albedoData=subresources(pixels,albedoMips,albedoLevels);
         D3D11_TEXTURE2D_DESC td{};td.Width=h.width;td.Height=h.height;td.MipLevels=UINT(albedoData.size());td.ArraySize=1;
-        td.Format=DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        td.Format=compressed?DXGI_FORMAT_BC7_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
         if(FAILED(device->CreateTexture2D(&td,albedoData.data(),atlas.put())) || FAILED(device->CreateShaderResourceView(atlas.get(),nullptr,atlasView.put()))) return false;
         if(h.version>=6) {
-            td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
-            const auto materialData=subresources(materials,materialMips);
+            td.Format=compressed?DXGI_FORMAT_BC7_UNORM:DXGI_FORMAT_R8G8B8A8_UNORM;
+            const auto materialData=subresources(materials,materialMips,materialLevels);
             if(FAILED(device->CreateTexture2D(&td,materialData.data(),material.put())) ||
                FAILED(device->CreateShaderResourceView(material.get(),nullptr,materialView.put())))return false;
         }
@@ -709,7 +742,11 @@ bool MeshRenderer::initializePipeline(ID3D11Device* device) noexcept {
         bd.ByteWidth=32;
         if(FAILED(device->CreateBuffer(&bd,nullptr,labelConstants.put()))) return false;
         labels=std::make_shared<WheelLabels>();
-        D3D11_SAMPLER_DESC sd{}; sd.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD=D3D11_FLOAT32_MAX;
+        // Grips, bezels and the dashboard are mostly seen at a slant. Trilinear
+        // filtering alone picks the mip of the compressed axis and blurs the other;
+        // anisotropic taps are only spent on such slanted pixels. Explicit-LOD
+        // samples in the post passes are unaffected.
+        D3D11_SAMPLER_DESC sd{}; sd.Filter=D3D11_FILTER_ANISOTROPIC; sd.MaxAnisotropy=8; sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD=D3D11_FLOAT32_MAX;
         samples=4;
         for(auto format:{DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_D32_FLOAT,DXGI_FORMAT_R32G32_FLOAT}) {
             UINT quality=0;if(FAILED(device->CheckMultisampleQualityLevels(format,4,&quality)) || !quality) samples=1;
@@ -722,8 +759,7 @@ bool MeshRenderer::initializePipeline(ID3D11Device* device) noexcept {
         D3D11_DEPTH_STENCIL_DESC dd{}; dd.DepthEnable=TRUE; dd.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc=D3D11_COMPARISON_LESS;
         ok=SUCCEEDED(device->CreateSamplerState(&sd,sampler.put())) && SUCCEEDED(device->CreateRasterizerState(&rd,rasterizer.put())) &&
            SUCCEEDED(device->CreateDepthStencilState(&dd,depthState.put())) && SUCCEEDED(device->CreateDeferredContext(0,deferred.put()));
-        // Only the tiny live text patches need angled-coverage filtering;
-        // the general wheel/driver sampler keeps its existing cost.
+        // The tiny live text patches keep their own, lighter sampler.
         sd.Filter=D3D11_FILTER_ANISOTROPIC;sd.MaxAnisotropy=4;
         ok=ok && SUCCEEDED(device->CreateSamplerState(&sd,labelSampler.put()));
         dd.DepthEnable=FALSE;dd.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
@@ -860,7 +896,7 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
     // Keep at most one set for detailed 2048px wheels, older driver overlays,
     // and ordinary wheels, even if several slots use the same size class.
     MeshTargets* selectedTargets{};
-    try {selectedTargets=&targetCache.select(driver!=nullptr,td.Width,td.Height);}catch(...) {return false;}
+    try {selectedTargets=&targetCache.select(driver!=nullptr,td.Width,td.Height,activeKind==7 || activeKind==8);}catch(...) {return false;}
     auto& cache=*selectedTargets;
     constexpr bool masks=false;
     const auto requestedSamples=og::wheel_render_samples(std::max(td.Width,td.Height),samples);

@@ -386,9 +386,10 @@ def audit(args, samples_path):
         return metrics
 
     wheel = (args.wheels / f"{args.model}.agm").read_bytes()
-    _, vn, ix, _, _, _ = struct.unpack_from("<6I", wheel, 8)
-    wheel_xyz = np.frombuffer(wheel, "<f4", vn * 9, 32).reshape(vn, 9)[:, :3] * width
-    wheel_faces = np.frombuffer(wheel, "<u4", ix, 32 + vn * 36).reshape(-1, 3)
+    wheel_version, vn, ix, _, _, _ = struct.unpack_from("<6I", wheel, 8)
+    geometry = 64 if wheel_version == 8 else 32  # v8 has a 32-byte texture extension header
+    wheel_xyz = np.frombuffer(wheel, "<f4", vn * 9, geometry).reshape(vn, 9)[:, :3] * width
+    wheel_faces = np.frombuffer(wheel, "<u4", ix, geometry + vn * 36).reshape(-1, 3)
     tri = wheel_xyz[wheel_faces]
     # Only control-face geometry in the central 90 mm is tested. Deliberate
     # grasp contact on a handle and the paddle assemblies are outside this set.

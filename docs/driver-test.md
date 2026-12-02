@@ -79,6 +79,10 @@ to the short cuff transition; fabric folds remain in the texture rather than
 adding large waves to the arm's outline. This correction applies to every
 built-in driver's sleeve asset.
 
+The forearm sleeve keeps a muscle belly below the elbow and fills the glove
+cuff. With **Torso** off, the sleeves fade out towards the shoulder joint and
+their insides are never drawn; with the torso shown they stay solid.
+
 Asset credits: [Valve, Elvaerwyn and MakeHuman](../assets/drivers/NOTICE.md).
 
 The reproducible offline geometry audit is in

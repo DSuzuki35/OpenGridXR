@@ -1,7 +1,7 @@
 {
   "file": "artemis.agd",
   "bytes": 24882160,
-  "sha256": "a2e1346556325d6d40a370b9bb953ac92bbaff0739f522566bf7720703ea3e40",
+  "sha256": "db033502da150501df9ca75cc097c997398c10fdce00652baa1e4373baa6149a",
   "format": 6,
   "vertices": 81354,
   "triangles": 101093,
@@ -58,5 +58,5 @@
     0.24200000734910482,
     0.24200000734910482
   ],
-  "maxElbowHingeAxisErrorDegrees": 2.390947403782698e-05
+  "maxElbowHingeAxisErrorDegrees": 2.0579309483933724e-05
 }

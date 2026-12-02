@@ -216,6 +216,7 @@ struct OverlayRenderer::Impl {
         std::wstring path,driverPath;
         unsigned kind{},driverState{};
         bool driverFitLimited{};
+        WheelPixelChoice pixels;
     };
     std::array<WheelFile,overlay_count> wheelFiles;
     bool wheelPipelineFailed{};
@@ -942,7 +943,8 @@ struct OverlayRenderer::Impl {
         // Hands and arms cover more of the eye than the wheel alone. Keep a
         // bounded texel budget without shrinking the controls to a few pixels.
         const bool driverReady=file.driverState==2u;
-        const unsigned pixels=wheel_render_pixels(file.kind,driverReady,slots[slotIndex].width);
+        unsigned pixels=wheel_render_pixels(file.kind,driverReady,slots[slotIndex].width);
+        float tangentExtent=0;
         for(unsigned eye=0;eye<2;eye++) {
             const auto& eyePose=depth?depth->eyes[eye].pose:projection->views[eye].pose;
             if(!usablePose(eyePose))return false;
@@ -989,6 +991,16 @@ struct OverlayRenderer::Impl {
                 }
             }
             if(!wheels->aperture(p,visiblePlane)) return false;
+            tangentExtent=std::max(tangentExtent,std::max(p.aperture[2],p.aperture[3])/p.eyeLocal[2]);
+        }
+        // A detailed wheel without a driver has a small, steady aperture: match
+        // its pixels to what the headset shows. Driver views already span the
+        // visible field and keep their fixed budget.
+        if(!driverReady && (file.kind==7 || file.kind==8))
+            pixels=file.pixels.settle(wheel_display_pixels(pixels,tangentExtent,
+                projection?wheel_projection_density(*projection):0.f),GetTickCount64());
+        else file.pixels={};
+        for(unsigned eye=0;eye<2;eye++) {
             auto& surface=eye?mask.rightWheel:mask.surface;
             if((!surface.swap || surface.width!=pixels || surface.height!=pixels) && !create(surface,pixels,pixels))return false;
         }

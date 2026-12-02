@@ -1,10 +1,13 @@
-"""Cook GSI's supplied Artemis and X29+ realtime GLBs into indexed AGM v7.
+"""Cook GSI's supplied Artemis and X29+ realtime GLBs into indexed AGM v8.
 
-Run from the repository root with Python, NumPy, Pillow and Blender 4.5:
+Run from the repository root with Python, NumPy, Pillow, etcpak, meshoptimizer
+and Blender 4.5 or newer (or the bpy module, see --blender):
     python scripts/build-gsi-realtime-wheels.py <extracted GSI package>
 
-The source package is an offline build input. LOD2 supplies the wheel body;
-LOD1 supplies the three main rotary knobs with their matching baked maps.
+The source package is an offline build input. LOD1 supplies the whole wheel
+with its matching baked maps at the supplier's full texel density. Textures
+are stored block-compressed (BC7) with their complete, offline-filtered mip
+chains, so the runtime neither stores RGBA8 nor filters mips while loading.
 The runtime uses only the AGM and its staging manifest. Source CAD and original
 PBR texture files stay local.
 """
@@ -16,11 +19,16 @@ import json
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
+import etcpak
+import meshoptimizer
 import numpy as np
 from PIL import Image
+
+BC7_UNORM, BC7_UNORM_SRGB = 98, 99  # DXGI_FORMAT values stored in the AGM v8 header
 
 
 class Glb:
@@ -106,23 +114,13 @@ def source_tangents(parts, blender):
             )
         np.savez(source, **streams)
         helper = Path(__file__).with_name("gsi-mikk-tangents.py")
-        subprocess.run(
-            [
-                blender,
-                "--background",
-                "--factory-startup",
-                "--threads",
-                "1",
-                "--python-exit-code",
-                "1",
-                "--python",
-                str(helper),
-                "--",
-                str(source),
-                str(result),
-            ],
-            check=True,
-        )
+        if blender == "bpy":
+            # The pip "bpy" module runs the same helper without a Blender install.
+            command = [sys.executable, str(helper), "--", str(source), str(result)]
+        else:
+            command = [blender, "--background", "--factory-startup", "--threads", "1",
+                       "--python-exit-code", "1", "--python", str(helper), "--", str(source), str(result)]
+        subprocess.run(command, check=True)
         with np.load(result) as data:
             return [data[str(i)] for i in range(len(parts))]
 
@@ -178,35 +176,41 @@ def material_patch(material, textures, box, size):
     )
 
 
-def source_density(names, pos, has_lights):
-    if has_lights or "Screen_Lights" in names or "SlitStickers" in names:
-        return 1.0
-    if "Rotary_Knobs" in names or "Knobs" in names:
-        # These close-facing rotary caps need their baked bevel detail as well
-        # as the matching LOD1 silhouette; they are only three small patches.
-        return 1.0
-    if names[-1] == "FrontSection_Backplate":
-        return 1.0
-    if names[-1] in ("Front_Body", "X29-2 front body"):
-        return 1.0
-    # Artemis has three unusually large grip/body UV patches. Spend the
-    # remaining budget here without crossing the 100 MiB regular-blob limit;
-    # its complete driver-facing panel and all printed controls stay full-size.
-    artemis = names[0] == "Artemis_Source"
-    if artemis and names[-1] == "Screen":
+FRONT_TEXELS_PER_MM, REAR_TEXELS_PER_MM = 5.5, 2.6
+
+
+def source_density(names, pos, uv, tris, source_size, has_lights):
+    """Fraction of the supplier's texel density kept for a part.
+
+    Block compression leaves room for the supplier's density on the surfaces a
+    driver sees. A headset resolves roughly 3-5 pixels per millimetre at arm's
+    length, so tiles the supplier baked far denser than that (the grips reach
+    9.6 texels/mm) are capped; shells and brackets behind the faceplate keep
+    about half of that.
+    """
+    if names[0] == "Artemis_Source" and names[-1] == "Screen":
         return 0.34  # The live dashboard replaces this baked fallback image.
-    if names[-1].lower() in ("backbody", "x20-2 back body") or "board" in names[-1].lower():
-        return 0.27 if artemis else 0.36
-    if "Handles" in names or "Grips" in names or names[-1] == "Mid_Body":
-        return 0.425 if artemis else 0.55
-    return 0.68 if pos[:, 2].max() > -0.003 else (0.30 if artemis else 0.375)
+    if has_lights:
+        return 1.0
+    edge1, edge2 = pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]]
+    surface_mm2 = np.linalg.norm(np.cross(edge1, edge2), axis=1).sum() / 2 * 1e6
+    texel = uv * source_size
+    first, second = texel[tris[:, 1]] - texel[tris[:, 0]], texel[tris[:, 2]] - texel[tris[:, 0]]
+    texels = np.abs(first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]).sum() / 2
+    if surface_mm2 <= 0 or texels <= 0:
+        return 1.0
+    rear = pos[:, 2].max() < -0.003 or "back body" in names[-1].lower() or names[-1] == "Backbody" \
+        or "board" in names[-1].lower()
+    target = REAR_TEXELS_PER_MM if rear else FRONT_TEXELS_PER_MM
+    return float(min(1.0, target / np.sqrt(texels / surface_mm2)))
 
 
 def pack_patches(patches):
     """Use a skyline to pack component rectangles with their UV island gutters."""
     order = sorted(patches, key=lambda k: (-patches[k].height, -patches[k].width))
     best = None
-    for width in range(1536, 4097, 128):
+    # Direct3D feature level 11_0 guarantees 16384-texel textures. The loader accepts 8192.
+    for width in range(3072, 8193, 256):
         skyline = np.zeros(width, dtype=np.int32)
         placements = {}
         for index in order:
@@ -224,7 +228,7 @@ def pack_patches(patches):
             y, _, x = min(cost(int(x), skyline, w) for x in candidates)
             skyline[x : x + w] = y + h
             placements[index] = (x, y)
-        height = int(skyline.max())
+        height = -(-int(skyline.max()) // 256) * 256  # clean halving for nine mip levels
         if (
             len(placements) == len(order)
             and height <= 4096
@@ -236,27 +240,24 @@ def pack_patches(patches):
     return best
 
 
-def packed_atlas(glb, parts, layout, detail_glb=None, detail_indices=()):
-    """Retain source detail on the front and twice the former density elsewhere."""
+def packed_atlas(glb, parts, layout):
+    """Repack the supplier's per-part texture tiles into one atlas."""
     patches, material_patches, transforms = {}, {}, {}
-    # Each refined mesh must sample its own LOD's baked normal/ORM textures.
-    # UV islands are shared between the source LODs, but their normal maps are not.
-    sources = [(glb, False)] + ([(detail_glb, True)] if detail_glb is not None else [])
-    materials = ((source, refined, mat_id, material) for source, refined in sources
-                 for mat_id, material in enumerate(source.doc["materials"][:2]))
-    for source, refined, mat_id, material in materials:
+    densities = {}
+    for mat_id, material in enumerate(glb.doc["materials"][:2]):
         pbr = material["pbrMetallicRoughness"]
         refs = [pbr["baseColorTexture"], pbr["metallicRoughnessTexture"], material["normalTexture"]]
         if "emissiveTexture" in material:
             refs.append(material["emissiveTexture"])
-        textures = {ref["index"]: source.texture(ref) for ref in refs}
+        textures = {ref["index"]: glb.texture(ref) for ref in refs}
         source_size = np.array(next(iter(textures.values())).size)
         for index, (names, mat, pos, n, uv, tris) in enumerate(parts):
-            if mat != mat_id or (index in detail_indices) != refined:
+            if mat != mat_id:
                 continue
             lo = np.maximum(0, np.floor(uv.min(0) * source_size).astype(int) - 4)
             hi = np.minimum(source_size, np.ceil(uv.max(0) * source_size).astype(int) + 4)
-            density = source_density(names, pos, index in layout)
+            density = source_density(names, pos, uv, tris, source_size, index in layout)
+            densities[index] = density
             size = tuple(np.maximum(4, np.ceil((hi - lo) * density).astype(int)))
             local_uv = (uv * source_size - lo) / (hi - lo)
             patches[index], material_patches[index] = material_patch(material, textures, (*lo, *hi), size)
@@ -282,13 +283,73 @@ def packed_atlas(glb, parts, layout, detail_glb=None, detail_indices=()):
         material_patches[index] = Image.new("RGBA", (side, side), surface)
         transforms[index] = np.full((len(normals), 2), side / 2)
     width, height, placements = pack_patches(patches)
+    occupied = sum(patch.width * patch.height for patch in patches.values())
     atlas = Image.new("RGBA", (width, height), (0, 0, 0, 255))
     material_atlas = Image.new("RGBA", atlas.size, (128, 128, 255, 0))
     for index, patch in patches.items():
         atlas.paste(patch, placements[index])
         material_atlas.paste(material_patches[index], placements[index])
         transforms[index] = (transforms[index] + placements[index]) / np.array(atlas.size)
-    return atlas, material_atlas, transforms
+    full = sum(1 for value in densities.values() if value >= 0.999)
+    return atlas, material_atlas, transforms, {
+        "atlas_occupancy": round(occupied / (width * height), 4),
+        "parts_at_supplier_density": full,
+        "parts_capped": len(densities) - full,
+    }
+
+
+def _halve(image):
+    height, width = image.shape[:2]
+    even = image[: height // 2 * 2, : width // 2 * 2]
+    return 0.25 * (even[0::2, 0::2] + even[0::2, 1::2] + even[1::2, 0::2] + even[1::2, 1::2])
+
+
+def mip_chains(atlas, material_atlas):
+    """Filter both atlases offline. Returns [(albedo RGBA8, material RGBA8)] from the base down.
+
+    Albedo is averaged in linear light. Normals are averaged as vectors; the
+    shortening of the averaged normal measures how much surface detail a level
+    can no longer show, and is added to roughness (Toksvig). Distant or oblique
+    bevels therefore become a broad soft highlight instead of sparkling.
+    """
+    albedo = np.asarray(atlas, dtype=np.float32) / 255
+    linear = np.where(albedo[..., :3] <= 0.04045, albedo[..., :3] / 12.92,
+                      ((albedo[..., :3] + 0.055) / 1.055) ** 2.4)
+    color = np.dstack((linear, albedo[..., 3]))
+    surface = np.asarray(material_atlas, dtype=np.float32) / 255
+    xy = surface[..., :2] * 2 - 1
+    normal = np.dstack((xy, np.sqrt(np.clip(1 - np.sum(xy * xy, axis=2), 0, 1))))
+    alpha2 = surface[..., 2] ** 4  # glTF perceptual roughness -> GGX alpha squared
+    metal = surface[..., 3]
+    levels = [(np.asarray(atlas).copy(), np.asarray(material_atlas).copy())]
+    while min(color.shape[:2]) >= 8:
+        color, normal, alpha2, metal = _halve(color), _halve(normal), _halve(alpha2), _halve(metal)
+        length = np.clip(np.linalg.norm(normal, axis=2), 1e-4, 1)
+        variance = np.clip((1 - length) / length, 0, 0.5)
+        unit = normal / length[..., None]
+        rough = np.sqrt(np.sqrt(np.clip(alpha2 + variance * variance, 0, 1)))
+        srgb = np.where(color[..., :3] <= 0.0031308, 12.92 * color[..., :3],
+                        1.055 * np.clip(color[..., :3], 0, 1) ** (1 / 2.4) - 0.055)
+        levels.append((
+            np.uint8(np.clip(np.dstack((srgb, color[..., 3])), 0, 1) * 255 + 0.5),
+            np.uint8(np.clip(np.dstack((unit[..., :2] * 0.5 + 0.5, rough, metal)), 0, 1) * 255 + 0.5),
+        ))
+    return levels
+
+
+def bc7(image):
+    """BC7 blocks of an RGBA8 image, edge-padded to whole 4x4 blocks."""
+    height, width = image.shape[:2]
+    padded = np.pad(image, ((0, -height % 4), (0, -width % 4), (0, 0)), mode="edge")
+    return etcpak.compress_bc7(np.ascontiguousarray(padded).tobytes(), padded.shape[1], padded.shape[0])
+
+
+def optimized_triangles(tris, vertex_count):
+    """Reorder one part's triangles for the post-transform vertex cache."""
+    flat = np.ascontiguousarray(tris, dtype=np.uint32).ravel()
+    result = np.empty_like(flat)
+    meshoptimizer.optimize_vertex_cache(result, flat, len(flat), vertex_count)
+    return result.reshape(-1, 3)
 
 
 def light_layout(slug, parts):
@@ -433,50 +494,31 @@ def artemis_indicators(path, pos, uv, tris):
         )
 
 
-def refined_rotaries(parts, detail_glb, slug):
-    """Use source LOD1 only on the three driver-facing rotary knobs."""
-    group = "Rotary_Knobs" if slug == "artemis" else "Knobs"
-    detail_parts = {part[0]: part for part in detail_glb.parts()}
-    result, selected, report = list(parts), [], []
-    for index, part in enumerate(parts):
-        if group not in part[0]:
-            continue
-        replacement = detail_parts[part[0]]
-        if replacement[1] != part[1]:
-            raise ValueError(f"Material assignment changed for {part[0]}")
-        result[index] = replacement
-        selected.append(index)
-        report.append({"source_path": "/".join(part[0]), "base_triangles": len(part[-1]),
-                       "triangles": len(replacement[-1])})
-    if len(selected) != 3:
-        raise ValueError(f"Expected three main rotary knobs for {slug}, found {len(selected)}")
-    return result, selected, report
-
-
-def cook(path, slug, output, blender):
+def cook(path, slug, output, blender, lod):
     glb = Glb(path)
     parts = list(glb.parts())
     low = np.min([p.min(0) for _, _, p, *_ in parts], axis=0)
     high = np.max([p.max(0) for _, _, p, *_ in parts], axis=0)
     width = high[0] - low[0]
     source_triangles = sum(len(part[-1]) for part in parts)
-    detail_path = path.with_name(path.name.replace("_LOD2", "_LOD1"))
-    detail_glb = Glb(detail_path)
-    parts, detail_indices, detail_report = refined_rotaries(parts, detail_glb, slug)
     layout = light_layout(slug, parts)
     frames = source_tangents(parts, blender)
-    atlas, material_atlas, packed_uv = packed_atlas(glb, parts, layout, detail_glb, detail_indices)
+    atlas, material_atlas, packed_uv, packing = packed_atlas(glb, parts, layout)
     vertices, indices, tangent_streams, reports = [], [], [], []
     vertex_count = 0
 
     def append(pos, norm, uv, group, tris, tangent=None):
         nonlocal vertex_count
         vertices.append(np.column_stack((pos / width, norm, uv, np.full(len(pos), group))).astype("<f4"))
-        indices.append((tris + vertex_count).astype("<u4").ravel())
+        indices.append((optimized_triangles(tris, len(pos)) + vertex_count).astype("<u4").ravel())
         tangent_streams.append(orthogonal_tangents(norm) if tangent is None else tangent.astype("<f4"))
         vertex_count += len(pos)
 
-    for index, (names, material, pos, norm, uv, tris) in enumerate(parts):
+    # The driver looks along -Z. Drawing the parts nearest the driver first lets
+    # the depth test reject most hidden casing before it is shaded.
+    order = sorted(range(len(parts)), key=lambda i: -float(parts[i][2][:, 2].mean()))
+    for index in order:
+        names, material, pos, norm, uv, tris = parts[index]
         if material >= 2 and names[-1] != "Screen_Bezel_Glass":
             # The clear centre pane would hide the live dashboard in the opaque pass.
             continue
@@ -521,16 +563,22 @@ def cook(path, slug, output, blender):
         raise ValueError(f"Missing or duplicated channels for {slug}: {channels}")
     output.mkdir(parents=True, exist_ok=True)
     target = output / f"{slug}.agm"
+    levels = mip_chains(atlas, material_atlas)
+    albedo_chain = b"".join(bc7(albedo) for albedo, _ in levels)
+    material_chain = b"".join(bc7(surface) for _, surface in levels)
     with target.open("wb") as dest:
-        dest.write(struct.pack("<8s6I", b"AGMESH1\0", 7, len(verts), len(inds), *atlas.size, 0))
+        dest.write(struct.pack("<8s6I", b"AGMESH1\0", 8, len(verts), len(inds), *atlas.size, 0))
+        # Version 8 extension: mip count, DXGI formats and byte sizes of both chains.
+        dest.write(struct.pack("<8I", len(levels), BC7_UNORM_SRGB, BC7_UNORM,
+                               len(albedo_chain), len(material_chain), 0, 0, 0))
         dest.write(verts.tobytes())
         dest.write(inds.tobytes())
         dest.write(np.concatenate(tangent_streams).tobytes())
-        dest.write(atlas.tobytes())
-        dest.write(material_atlas.tobytes())
+        dest.write(albedo_chain)
+        dest.write(material_chain)
     report = {
         "format": "AGMESH1",
-        "version": 7,
+        "version": 8,
         "tangent_stride": 16,
         "vertex_stride": 36,
         "file": target.name,
@@ -538,18 +586,16 @@ def cook(path, slug, output, blender):
         "source_package": "GSI_3D_Package.zip",
         "source_origin": "Gomez Sim Industries realtime model package supplied by the project owner",
         "source_relative_path": "/".join(path.parts[-4:]),
-        "source_lod": 2,
-        "geometry_refinement": {
-            "source": detail_path.name,
-            "source_sha256": hashlib.sha256(detail_path.read_bytes()).hexdigest(),
-            "lod": 1,
-            "parts": detail_report,
-            "added_triangles": sum(part["triangles"] - part["base_triangles"] for part in detail_report),
-            "texture_density": 1.0,
-            "normal_maps": "Matching LOD1 source maps retained at full resolution on refined parts",
-            "source_texture_images": [image["name"] for image in detail_glb.doc["images"]],
+        "source_lod": lod,
+        "texture_policy": f"Supplier texel density, capped at {FRONT_TEXELS_PER_MM} texels/mm on driver-facing parts and {REAR_TEXELS_PER_MM} texels/mm behind the faceplate; light-emitting controls are never reduced. The baked fallback under the live dashboard keeps 0.34x.",
+        "texture_compression": {
+            "albedo_ao": "BC7_UNORM_SRGB",
+            "normal_roughness_metal": "BC7_UNORM",
+            "mip_levels": len(levels),
+            "mips": "Filtered offline: linear-light albedo, vector-averaged normals, roughness widened by the lost normal variance",
+            **packing,
         },
-        "texture_policy": "Twice the original compact linear density, capped at source resolution; main rotary knobs retain full source resolution. Artemis grips and rear use 1.5–1.6x to keep the asset below 100 MiB; its live-screen fallback retains the original density.",
+        "draw_order": "Parts front to back along the driver's view; triangles ordered for the vertex cache",
         "source_units": "m",
         "source_axes": "glTF Y up, +Z toward driver; source shaft origin retained",
         "source_texture_images": [image["name"] for image in glb.doc["images"]],
@@ -558,19 +604,19 @@ def cook(path, slug, output, blender):
         if slug == "artemis"
         else None,
         "normal_frame": "Blender MikkTSpace, per corner, with glTF UV V flipped for the OpenGL normal texture",
-        "production_inputs": "LOD2 exterior meshes and embedded maps, with only the three main rotary knobs and their matching embedded maps from LOD1.",
+        "production_inputs": f"LOD{lod} exterior meshes and their matching embedded maps.",
         "source_width_m": width,
         "width_m": width,
         "source_triangles": source_triangles,
         "source_materials": [m["name"] for m in glb.doc["materials"]],
         "textures": [
             {
-                "format": "RGBA8",
+                "format": "BC7_UNORM_SRGB",
                 "rgb": "sRGB base color with authored emissive ink",
                 "a": "linear ambient occlusion",
             },
             {
-                "format": "RGBA8",
+                "format": "BC7_UNORM",
                 "rg": "OpenGL tangent-space normal XY; Z reconstructed from the unit hemisphere",
                 "b": "linear roughness",
                 "a": "linear metalness",
@@ -602,7 +648,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("--output", type=Path, default=Path("assets/wheels"))
-    parser.add_argument("--blender", help="Blender executable used for MikkTSpace construction")
+    parser.add_argument("--blender", help="Blender executable used for MikkTSpace construction, or 'bpy' for the pip module")
+    parser.add_argument("--lod", type=int, choices=(0, 1, 2), default=1, help="Supplier LOD used for geometry and normal maps")
     args = parser.parse_args()
     blender = (
         args.blender
@@ -612,5 +659,5 @@ if __name__ == "__main__":
     if not blender:
         parser.error("Supply the Blender executable with --blender")
     for model, slug in [("Artemis", "artemis"), ("X29Plus", "x29-plus")]:
-        source = args.package / f"GSI_{model}/3_Realtime/GLB/GSI_{model}_LOD2.glb"
-        cook(source, slug, args.output, blender)
+        source = args.package / f"GSI_{model}/3_Realtime/GLB/GSI_{model}_LOD{args.lod}.glb"
+        cook(source, slug, args.output, blender, args.lod)
