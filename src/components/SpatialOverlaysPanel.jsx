@@ -42,7 +42,7 @@ const STATUS_NAMES = {
   error: "Source error",
   unavailable: "Unavailable",
   "select-window": "Select window again",
-  "select-display": "Select monitor again",
+  "select-display": "Monitor unavailable",
   "missing-url": "URL required",
 };
 const PRESETS = {
@@ -112,10 +112,10 @@ function validUrl(value) {
   }
 }
 
-function SourceSummary({ source, kind }) {
+function SourceSummary({ source, kind, reference }) {
   const type = kind === "desktop" ? "Monitor" : kind === "window" ? "Window" : "Web dashboard";
   return <div className="selection-hint" role="status" aria-label="Selected source" style={{ overflowWrap: "anywhere" }}>
-    <strong>{type}: {source?.name || (kind === "url" ? "No dashboard URL set" : "Select a source for this app run")}</strong>
+    <strong>{type}: {source?.name || (kind === "desktop" ? reference ? "Saved monitor · waiting for connection" : "No monitor selected" : kind === "url" ? "No dashboard URL set" : "Select a source for this app run")}</strong>
     {source?.detail && <div>{source.detail}</div>}
     {source && <div>{source.displaying ? "Showing in VR" : "Selected · not showing in VR"}</div>}
   </div>;
@@ -396,7 +396,7 @@ export default function SpatialOverlaysPanel({
     updateItem(selected.id, { displayId: result.id, width, height });
     setChosenSources(values => ({ ...values, [`${profile.id}:${selected.id}`]: { kind: "desktop", reference: result.id, name: result.name, detail: `${result.width} × ${result.height}`, displaying: false, chosenAt: Date.now() } }));
     setDisplayChoice(""); return result;
-  }, result => `Selected “${result.name}” for this app run. Save the profile to apply this monitor.`);
+  }, result => `Selected “${result.name}”. Save the profile to remember this monitor.`);
 
   const placementPanel = selected && (
     <Panel title={selected.kind === "url" ? "Dashboard placement" : "Position & anchoring"} icon={Move} className="placement-editor">
@@ -760,7 +760,7 @@ export default function SpatialOverlaysPanel({
                   <div className="select-field">
                     <label htmlFor="spatial-display">Current monitors</label>
                     <select id="spatial-display" value={displayChoice} onChange={event => setDisplayChoice(event.target.value)} disabled={isBrowserPreview || !displays.length}>
-                      <option value="">Choose a monitor for this app run</option>
+                      <option value="">Choose a monitor</option>
                       {displays.map(display => <option key={display.id} value={display.id}>{display.name} · {display.width} × {display.height} · ({display.x}, {display.y})</option>)}
                     </select>
                   </div>
@@ -768,8 +768,8 @@ export default function SpatialOverlaysPanel({
                     <Button icon={RefreshCw} onClick={listDisplays} disabled={!!busy || isBrowserPreview}>Refresh monitors</Button>
                     <Button icon={Monitor} onClick={selectDisplay} disabled={!!busy || !displayChoice || isBrowserPreview}>Use this monitor</Button>
                   </div>
-                  <SourceSummary source={currentSource} kind={selected.kind} />
-                  <Note>{selected.displayId ? "A monitor reference is saved. Select it again for each app run or after a display change." : "Choose a connected monitor explicitly. Capture permission lasts only for this app run."} The ordinary Windows cursor is included. Hiding the overlay stops capture and desktop input.</Note>
+                  <SourceSummary source={currentSource} kind={selected.kind} reference={selected.displayId} />
+                  <Note>{selected.displayId ? "The saved monitor reconnects when OpenGrid restarts or the monitor returns. If it is unavailable, choose another monitor." : "Choose a connected monitor and save the profile to remember it."} The ordinary Windows cursor is included. Hiding the overlay stops capture and desktop input.</Note>
                   <p className="selection-hint">Selecting a monitor sets the source resolution to its aspect ratio within capture limits. Custom dimensions stretch the full monitor to fill the overlay, keeping pointer positions aligned.</p>
                   <div className="spatial-shortcut-grid">
                     <div className="select-field">

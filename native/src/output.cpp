@@ -99,7 +99,8 @@ class Renderer {
     ComPtr<ID3D11Texture2D> shared, local;
     ComPtr<IDXGIKeyedMutex> key;
     ComPtr<ID3D11ShaderResourceView> view;
-    uint64_t handle{}, sequence{}, session{};
+    uint64_t handle{}, sequence{}, session{}, importedGeneration{};
+    uint32_t importedProducer{};
     LUID adapter{};
     vrst::PoseHistory poses;
     og::UprightReference upright;
@@ -108,6 +109,8 @@ class Renderer {
     og::StreamOverlayRenderer overlays;
     og::StreamDepthReader streamDepth;
     og::StreamHelmetRenderer streamHelmet;
+    uint64_t depthWaitStarted{};
+    bool waitingForFrame{};
     bool init(HWND window, LUID luid, bool mirror, const std::string& game = "") {
         ComPtr<IDXGIFactory1> factory;
         if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
@@ -205,8 +208,11 @@ class Renderer {
             poses.clear();
             upright.reset();
         }
-        if (f.texture != handle || f.session != session || f.generation != frame.generation ||
-            f.producer != frame.producer) {
+        const bool newSession = f.session != session || f.producer != importedProducer;
+        if (f.texture != handle || newSession || f.generation != importedGeneration) {
+            // Until this import is consumed, local has no presentable pixels.
+            // WM_PAINT can still display the previous completed canvas.
+            waitingForFrame = true;
             shared.Reset();
             key.Reset();
             local.Reset();
@@ -228,22 +234,45 @@ class Renderer {
                 return false;
             handle = f.texture;
             session = f.session;
+            importedGeneration = f.generation;
+            importedProducer = f.producer;
+            depthWaitStarted = 0;
+            if (newSession) streamDepth.reset();
             poses.clear();
         }
         if (key->AcquireSync(1, 0) != S_OK)
             return false;
+        // The game queues color before depth. Its color mutex can become ready
+        // first even though both matching transfers are already published.
+        // Retry the pair without ever flashing an unmasked dashboard. Keep the
+        // previous composed canvas; neither new color nor stale depth is drawn.
+        streamDepth.consume(device.Get(), context.Get(), f.depth, false);
+        if (streamDepth.pending()) {
+            waitingForFrame = true;
+            const auto now = GetTickCount64();
+            if (!depthWaitStarted) depthWaitStarted = now;
+            const bool expired = now - depthWaitStarted >= 200;
+            key->ReleaseSync(expired ? 0 : 1);
+            if (expired) {
+                // A failed producer must not pin the color channel forever.
+                // Drop this pair and let capture publish a fresh one.
+                f.ready = 0;
+                depthWaitStarted = 0;
+            }
+            return false;
+        }
+        waitingForFrame = false;
+        depthWaitStarted = 0;
         context->CopyResource(local.Get(), shared.Get());
         context->Flush();
         key->ReleaseSync(0);
-        streamDepth.consume(device.Get(), context.Get(), f.depth,
-                            f.session != frame.session || f.producer != frame.producer);
         frame = f;
         f.ready = 0;
         sequence = f.sequence;
         return true;
     }
     bool render(HWND window, const og::Config &c) {
-        if (!view || !target)
+        if (waitingForFrame || !view || !target)
             return false;
         auto q = vrst::Quat{frame.orientation[0], frame.orientation[1], frame.orientation[2],
                             frame.orientation[3]};

@@ -201,6 +201,36 @@ int main(int argc,char** argv) {
             og::StreamDepthPublisher depthPublisher;
             require(depthPublisher.publish(producer.Get(), ctx.Get(), eye, frame.depth),
                     "publish depth alongside captured eye");
+            // Color can finish before the later depth conversion on the game's
+            // GPU queue. Exercise the real consumer with that exact handoff.
+            ComPtr<ID3D11Texture2D> pendingDepthTexture;
+            ComPtr<IDXGIKeyedMutex> pendingDepthKey;
+            require(SUCCEEDED(producer->OpenSharedResource(
+                        reinterpret_cast<HANDLE>(frame.depth.texture), IID_PPV_ARGS(&pendingDepthTexture))) &&
+                        SUCCEEDED(pendingDepthTexture.As(&pendingDepthKey)) &&
+                        pendingDepthKey->AcquireSync(1, 1000) == S_OK,
+                    "hold matching depth while color is already readable");
+            require(!renderer.consume(frame) && frame.ready == 1,
+                    "pending matching depth must not acknowledge or present an unmasked color frame");
+            const auto importedColor = renderer.local;
+            for (unsigned retry = 0; retry < 5; ++retry)
+                require(!renderer.consume(frame) && renderer.local == importedColor,
+                        "pending pair retries reuse imported color resources");
+            require(key->AcquireSync(1, 0) == S_OK,
+                    "pending pair returns color to the unconsumed key for a nonblocking retry");
+            key->ReleaseSync(1);
+            og::Config pendingConfig;
+            require(!renderer.render(window, pendingConfig),
+                    "depth retry cannot redraw with an uninitialized new color texture");
+            Sleep(210);
+            require(!renderer.consume(frame) && frame.ready == 0,
+                    "stuck depth drops the pending pair after a bounded wait");
+            require(key->AcquireSync(0, 0) == S_OK,
+                    "dropped pair releases color so capture can recover");
+            key->ReleaseSync(1);
+            pendingDepthKey->ReleaseSync(1);
+            frame.ready = 1;
+            ++frame.sequence;
             require(renderer.consume(frame) && frame.ready == 0,
                     "production consumer copies shared GPU frame and acknowledges");
             require(renderer.streamDepth.view() != nullptr, "production output receives matching depth");
@@ -219,6 +249,16 @@ int main(int argc,char** argv) {
                     "production warp shader renders captured frame");
             require(renderer.canvas != nullptr,
                     "output allocates configured resolution canvas independent of window");
+            require(key->AcquireSync(0, 1000) == S_OK, "hold replacement color resource before publication");
+            ++frame.generation;
+            ++frame.sequence;
+            frame.ready = 1;
+            require(!renderer.consume(frame), "replacement color resource is not yet readable");
+            require(!renderer.render(window, config) && renderer.presentCanvas(window),
+                    "new color import keeps the completed canvas until matching pixels are readable");
+            key->ReleaseSync(1);
+            require(renderer.consume(frame) && renderer.render(window, config),
+                    "replacement color resource resumes after ownership is published");
             D3D11_TEXTURE2D_DESC canvasDesc{};
             renderer.canvas->GetDesc(&canvasDesc);
             require(

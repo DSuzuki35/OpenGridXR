@@ -9,6 +9,14 @@ void require(bool ok, const char *message) {
 }
 XrTime locatedOverlayTime{};
 XrTime requestedDepthTime{};
+og::CockpitDepthFrame availableDepth;
+bool __cdecl suppliedDepth(XrSession, const XrFrameEndInfo *info, og::CockpitDepthFrame *out) {
+    *out = availableDepth;
+    out->time = info->displayTime;
+    for (auto &eye : out->eyes)
+        if (eye.view) eye.view->AddRef();
+    return true;
+}
 bool __cdecl missingDepth(XrSession, const XrFrameEndInfo *info, og::CockpitDepthFrame *) {
     requestedDepthTime = info->displayTime;
     return false;
@@ -388,6 +396,28 @@ int main() {
                                 std::abs(next.overlays[0].corners[0][1] - 2.5f) < 1e-5,
                             "ring resource identity never changes quad geometry");
                 }
+                // Capture at both sides of asynchronous Chromium publication,
+                // including a busy metadata mutex. The pending noncurrent image
+                // has no pixel dimensions; current geometry must stay complete.
+                for (unsigned paint = 0; paint < 30; ++paint) {
+                    require(session.overlays.lock(), "begin asynchronous dashboard paint");
+                    const unsigned writing = 1 - selected.current;
+                    const auto complete = selected.frames[writing];
+                    selected.frames[writing] = {complete.generation};
+                    session.overlays.unlock();
+                    recapture(true, "pending noncurrent source never blanks flat captured geometry");
+                    require(session.overlays.lock(), "complete asynchronous dashboard paint");
+                    selected.frames[writing] = complete;
+                    selected.current = writing;
+                    overlayData->producerBeat = overlayData->consumerBeat = GetTickCount64();
+                    if (paint % 3 == 0) {
+                        std::async(std::launch::async, [&] {
+                            recapture(true, "contended paint handoff preserves permitted flat geometry");
+                        }).get();
+                    }
+                    session.overlays.unlock();
+                    recapture(true, "completed source handoff preserves flat captured geometry");
+                }
                 require(!requestedDepthTime, "ordinary dashboards avoid cockpit depth work");
                 require(session.overlays.lock(), "enable stream occlusion");
                 selected.cockpitOcclusion = 1;
@@ -395,6 +425,53 @@ int main() {
                 const auto withoutDepth = recapture(true, "missing depth keeps dashboard visible");
                 require(requestedDepthTime == withoutDepth.displayTime && !withoutDepth.depth.texture,
                         "occlusion requests depth from this exact captured frame");
+                D3D11_TEXTURE2D_DESC depthDesc{};
+                depthDesc.Width = depthDesc.Height = 64;
+                depthDesc.ArraySize = depthDesc.MipLevels = depthDesc.SampleDesc.Count = 1;
+                depthDesc.Format = DXGI_FORMAT_R32_FLOAT;
+                depthDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                ComPtr<ID3D11Texture2D> sceneDepth;
+                ComPtr<ID3D11ShaderResourceView> sceneDepthView;
+                require(SUCCEEDED(session.device->CreateTexture2D(&depthDesc, nullptr, &sceneDepth)),
+                        "capture depth fixture texture");
+                D3D11_SHADER_RESOURCE_VIEW_DESC depthViewDesc{};
+                depthViewDesc.Format = depthDesc.Format;
+                depthViewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+                depthViewDesc.Texture2DArray.ArraySize = depthViewDesc.Texture2DArray.MipLevels = 1;
+                require(SUCCEEDED(session.device->CreateShaderResourceView(sceneDepth.Get(), &depthViewDesc, &sceneDepthView)),
+                        "capture depth fixture view");
+                availableDepth = {};
+                auto &depthEye = availableDepth.eyes[1];
+                depthEye.view = sceneDepthView.Get();
+                depthEye.pose = views[1].pose;
+                depthEye.fov = views[1].fov;
+                depthEye.rect.extent = {64, 64};
+                depthEye.invNear = 10;
+                instance.iracingCockpitDepth = suppliedDepth;
+                const auto paired = recapture(true, "valid scene depth accompanies captured geometry");
+                require(paired.depth.texture != 0, "depth fixture publishes a matching transfer");
+                ComPtr<ID3D11Texture2D> heldDepth;
+                ComPtr<IDXGIKeyedMutex> heldDepthKey;
+                require(SUCCEEDED(session.device->OpenSharedResource(
+                            reinterpret_cast<HANDLE>(paired.depth.texture), IID_PPV_ARGS(&heldDepth))) &&
+                            SUCCEEDED(heldDepth.As(&heldDepthKey)) && heldDepthKey->AcquireSync(1, 1000) == S_OK,
+                        "hold prior depth transfer while another color frame becomes available");
+                require(session.channel.lock(), "prepare capture with busy depth");
+                session.channel.data()->ready = 0;
+                session.channel.unlock();
+                session.captureCadence = {};
+                ++end.displayTime;
+                publish(session, &end);
+                require(!session.channel.data()->ready,
+                        "busy matching depth must not publish a new unmasked color frame");
+                require(key->AcquireSync(0, 0) == S_OK,
+                        "withheld color keeps producer ownership available for the next capture");
+                key->ReleaseSync(0);
+                heldDepthKey->ReleaseSync(0);
+                require(recapture(true, "capture resumes after depth ownership returns").depth.texture != 0,
+                        "recovered capture contains matching depth");
+                instance.iracingCockpitDepth = missingDepth;
+                availableDepth = {};
                 require(session.overlays.lock(), "hold overlay metadata during capture");
                 views[1].pose.position.x += .25f;
                 auto contention = std::async(std::launch::async, [&] {

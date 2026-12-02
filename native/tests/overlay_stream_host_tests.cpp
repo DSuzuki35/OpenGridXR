@@ -2,6 +2,7 @@
 #define main overlay_host_program_main
 #include "../src/overlay_host.cpp"
 #undef main
+#include "wheel_stream_publisher.hpp"
 #include <stdexcept>
 #include <vector>
 
@@ -186,6 +187,52 @@ int main(int argc, char **argv) {
         check(host.generation == generation && !host.streamPending[0] &&
                   !host.streamBuffers[0][0] && !host.streamBuffers[0][1],
               "3D wheel stream source never allocates redundant flat dashboard copies");
+        // A wheel may still display source A while Chromium publishes B, then
+        // starts overwriting A. Its completed wheel pixels are independent of
+        // that dashboard transfer and must remain usable throughout the handoff.
+        og::WheelStreamPublisher wheel;
+        auto &slot = data->slots[0];
+        og::OverlayPose wheelPose;
+        wheelPose.valid = 1;
+        wheelPose.sourceRevision = slot.sourceRevision;
+        wheelPose.configRevision = slot.revision;
+        wheelPose.recenter = slot.recenter;
+        wheelPose.sourceGeneration = vrFrame.generation;
+        auto refreshWheel = [&] {
+            wheel.refresh(*data, 0, data->session, true, host.context.Get(), GetTickCount64());
+        };
+        refreshWheel();
+        check(wheel.copy(host.device.Get(), host.context.Get(), *data, 0, slot, wheelPose,
+                         source.Get(), 0, GetTickCount64()), "wheel copies source A");
+        host.context->Flush();
+        for (unsigned attempt = 0; attempt < 200 && !slot.wheelStreamFrames[0].pixels.frameId; ++attempt) {
+            refreshWheel();
+            Sleep(1);
+        }
+        const auto wheelFrame = slot.wheelStreamFrames[0];
+        check(wheelFrame.pixels.frameId != 0, "wheel source A completes before next dashboard paint");
+        check(SUCCEEDED(resource->CreateSharedHandle(nullptr,
+                  DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr, &handle)),
+              "new dashboard paint handle");
+        for (uint64_t frameId : {18ull, 19ull}) {
+            host.command(parse("{\"op\":\"frame\",\"slot\":0,\"frameId\":" + std::to_string(frameId) +
+                               ",\"handle\":\"" + std::to_string(reinterpret_cast<uint64_t>(handle)) +
+                               "\",\"width\":32,\"height\":16,\"format\":\"bgra\"}"));
+            check(bool(host.pending[0]), "dashboard ring copy is pending");
+            const auto &pendingFrame = slot.frames[host.pending[0]->buffer];
+            check(!pendingFrame.frameId && !pendingFrame.handle && !pendingFrame.width && !pendingFrame.height,
+                  "pending dashboard pixels cannot be imported as a completed frame");
+            refreshWheel();
+            check(slot.wheelStreamFrames[0].pixels.frameId == wheelFrame.pixels.frameId,
+                  "completed wheel stays published during normal dashboard A/B/A ring handoff");
+            for (unsigned attempt = 0; attempt < 200 && host.pending[0]; ++attempt) {
+                host.tick();
+                Sleep(1);
+            }
+            check(!host.pending[0], "next dashboard paint completes");
+        }
+        CloseHandle(handle);
+        wheel.reset(&slot);
         host.command(parse(R"({"op":"configure","slot":0,"enabled":true,"showInStream":true})"));
         host.tick();
         check(bool(host.streamPending[0]), "leaving wheel source resumes flat dashboard streaming");

@@ -94,7 +94,7 @@ int main() try {
     check(topology == D3D11_PRIMITIVE_TOPOLOGY_LINELIST && saved.Get() == source.Get(), "changed producer state");
     check(consume(metadata, true) && reader.view(), "reader opens cross-device texture");
     checkPixels(consumer, reader.view());
-    check(!consume(metadata) && !reader.view(), "mutex timeout leaked prior depth");
+    check(!consume(metadata) && reader.pending() && !reader.view(), "mutex timeout reports pending without leaking prior depth");
     check(publish(), "publisher reuses consumed texture");
     const auto outstanding = metadata;
     ComPtr<ID3D11Texture2D> pinned;
@@ -108,9 +108,9 @@ int main() try {
     check(publish() && metadata.generation == outstanding.generation, "reuse released allocation");
     check(publish() && metadata.generation == outstanding.generation, "reclaim unconsumed sample");
     auto wrongSize = metadata; ++wrongSize.width;
-    check(!consume(wrongSize) && !reader.view(), "accepting mismatched texture dimensions");
+    check(!consume(wrongSize) && !reader.pending() && !reader.view(), "mismatched dimensions are invalid, not a pending transfer");
     check(consume(metadata), "consume recovered texture");
-    check(!consume({}) && !reader.view(), "missing metadata reused prior depth");
+    check(!consume({}) && !reader.pending() && !reader.view(), "missing metadata is unavailable, not a pending transfer");
     check(publish(), "publish before abandoned frame");
     writer.reset();
     check(publish() && consume(metadata, true), "restart after undisplayed frame");

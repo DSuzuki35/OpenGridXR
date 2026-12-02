@@ -329,7 +329,14 @@ float4 shaded(Varying input,out float3 emission) {
         if(dot(normalize(input.normal),view)<0) discard;
         float reach=min(distance(input.driverPosition,shoulderFade[0].xyz),
                         distance(input.driverPosition,shoulderFade[1].xyz));
-        rgba.a*=smoothstep(.08,.25,reach);
+        // These targets use opaque depth writes, including the 4K single-sample
+        // driver path. Coverage discard reveals previously drawn wheel/glove
+        // pixels instead of replacing them with transparent, depth-writing holes.
+        // A fixed 4x4 Bayer pattern needs no extra pass or per-frame noise.
+        uint2 cell=(uint2)input.position.xy;
+        uint2 bits=uint2(cell.x^cell.y,cell.y);
+        uint rank=((bits.x&1u)<<3)|((bits.y&1u)<<2)|(bits.x&2u)|((bits.y&2u)>>1);
+        clip(smoothstep(.08,.25,reach)-(float(rank)+.5)/16);
     }
 #else
     float3 surfaceColor=rgba.rgb;
@@ -893,10 +900,10 @@ bool MeshRenderer::render(ID3D11Device* device,ID3D11DeviceContext* context,ID3D
     D3D11_TEXTURE2D_DESC td{}; target->GetDesc(&td);
     if(!td.Width || !td.Height || td.Width>4096 || td.Height>4096 || td.ArraySize!=1 || td.SampleDesc.Count!=1) return false;
     bool bloom=active->taggedLights && (input.effects[0]>0 || input.effects[3]>0) && input.effects[1]>0 && input.effects[2]>0 && lights.options[0]>.5f && coloredLights;
-    // Keep at most one set for detailed 2048px wheels, older driver overlays,
-    // and ordinary wheels, even if several slots use the same size class.
+    // Share each active detailed size class while keeping driver and ordinary
+    // targets separate; a slot leaving a class releases it when no users remain.
     MeshTargets* selectedTargets{};
-    try {selectedTargets=&targetCache.select(driver!=nullptr,td.Width,td.Height,activeKind==7 || activeKind==8);}catch(...) {return false;}
+    try {selectedTargets=&targetCache.select(driver!=nullptr,td.Width,td.Height,activeKind==7 || activeKind==8,activeSlot);}catch(...) {return false;}
     auto& cache=*selectedTargets;
     constexpr bool masks=false;
     const auto requestedSamples=og::wheel_render_samples(std::max(td.Width,td.Height),samples);

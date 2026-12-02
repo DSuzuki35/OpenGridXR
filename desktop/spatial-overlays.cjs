@@ -65,8 +65,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
     }
   }
   const dashboardUrl = item => hasWheelScreen(item.wheelModel) ? item.url : "";
-  const streamEnabled = item => item.kind !== "menu" && item.showInStream === true &&
-    (!item.wheelModel || !!dashboardUrl(item));
+  const streamEnabled = item => item.kind !== "menu" && item.showInStream === true;
   const gameFor = (game) => {
     if (!["iracing", "lmu"].includes(game)) throw new Error("Unsupported overlay game.");
     if (!games.has(game)) games.set(game, { game, host: null, sources: new Map(), message: "Save and enable overlays, then start an OpenXR session.", retryAt: 0 });
@@ -81,6 +80,8 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
     return { id: String(display.id), name: display.label || `Display ${display.id}`, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, scaleFactor: display.scaleFactor };
   };
   const displayIdentity = (display) => JSON.stringify([publicDisplay(display), display.rotation, display.internal]);
+  const displaySelection = display => ({ kind: "desktop", id: display.id, identity: display.identity,
+    sourceId: display.source.id, source: display.source });
   function currentDisplay(selection) {
     if (!selection || selection.kind !== "desktop") return null;
     const display = screen?.getAllDisplays().find(d => String(d.id) === selection.id);
@@ -143,6 +144,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
   }
   screen?.on("display-removed", invalidateDisplay);
   screen?.on("display-metrics-changed", invalidateDisplay);
+  screen?.on("display-added", invalidateDisplay);
   function cancelPlacement(g) {
     const gesture = g.placing;
     if (!gesture) return;
@@ -218,7 +220,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
       if (expectedGeneration !== generation) { stopSource(g, item.id); return; }
       if (!selectedWindow) { selections.delete(`${g.game}:${item.id}`); record.status = "unavailable"; record.reason = "The selected window is no longer available. Select it again."; return; }
     } else if (item.kind === "desktop") {
-      if (!desktop) { record.status = "select-display"; record.reason = "Select a connected monitor again for this app session."; return; }
+      if (!desktop) { record.status = "select-display"; record.reason = "The saved monitor is unavailable. Reconnect it or select another monitor."; return; }
       selectedWindow = desktop.source;
     } else if (item.kind==="url" && item.wheelModel) {
       try {
@@ -309,6 +311,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
     if (syncing) { syncAgain = true; return; }
     syncing = true;
     const expectedGeneration = generation;
+    let restoredDisplays;
     try {
       const profiles = ["iracing", "lmu"].map((game) => selectedForGame(document, game));
       const needsSessions = profiles.some((p) => p?.spatialOverlays?.enabled && p.spatialOverlays.items.some((o) => o.enabled));
@@ -371,14 +374,30 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
           const signature = sourceSignature(item, rates[slot]);
           const source = g.sources.get(item.id);
           if (source && (source.signature !== signature || source.slot !== slot)) stopSource(g, item.id);
-          const existing = g.sources.get(item.id);
+          let existing = g.sources.get(item.id);
           if (existing && hostState.frameErrors?.[slot]) {
             failSource(g, existing, hostState.frameErrors[slot]);
             continue;
           }
           let desktop;
           if (item.kind === "desktop") {
-            const selection = selectedSource(game, item), display = currentDisplay(selection);
+            let selection = selectedSource(game, item);
+            if (!selection && item.displayId && screen?.getAllDisplays().some(d => String(d.id) === item.displayId)) {
+              // Persist the user's selected monitor, never Chromium's per-run
+              // capture handle. Enumerate once per reconciliation, only when a
+              // saved monitor needs restoring; keep all regular ticks cheap.
+              restoredDisplays ||= availableDisplays();
+              const displays = await restoredDisplays;
+              if (closed || expectedGeneration !== generation) return;
+              const restored = displays.find(d => d.id === item.displayId);
+              if (restored) {
+                selection = displaySelection(restored);
+                selections.set(`${game}:${item.id}`, selection);
+                stopSource(g, item.id);
+                existing = undefined;
+              }
+            }
+            const display = currentDisplay(selection);
             if (display) desktop = { ...display, source: selection.source, selection };
             if (!desktop && existing?.window) { selections.delete(`${game}:${item.id}`); stopSource(g, item.id); }
           }
@@ -436,8 +455,8 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
       model.validateDocument(doc); document = structuredClone(doc);
       menuGateway.refresh();
       generation++;
-      // Selection identity is transient consent for this exact source reference.
-      // Hiding a source retains it; changing the source cannot restore it later.
+      // Window handles remain session-local. Saved monitor IDs are restored
+      // against a fresh enumeration, and never fall back to another monitor.
       for (const game of ["iracing", "lmu"]) {
         const items = selectedForGame(document, game)?.spatialOverlays?.items || [];
         for (const key of selections.keys()) if (key.startsWith(`${game}:`)) {
@@ -515,7 +534,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof displayId !== "string") throw new Error("Invalid overlay or display ID.");
       const display = (await availableDisplays()).find(d => d.id === displayId);
       if (!display) throw new Error("This monitor is no longer available.");
-      selections.set(`${game}:${id}`, { kind: "desktop", id: display.id, identity: display.identity, sourceId: display.source.id, source: display.source });
+      selections.set(`${game}:${id}`, displaySelection(display));
       generation++;
       stopSource(g, id); void sync();
       const { source, identity, ...result } = display; return result;
@@ -600,7 +619,7 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
       return {message:'Headset menu selection requested.'};
     },
     recenter(game) { const g = gameFor(game); if (!g.host?.state().available) throw new Error("Start the sim and enable spatial overlays before centering them."); g.host.send({ op: "recenter", slot: -1 }); return { message: "Overlay anchors recentered. The game camera is unchanged." }; },
-    close() { closed = true; wheelLights.close(); menuGateway.close(); if (timer !== null) clearTimer(timer); timer = null; screen?.removeListener("display-removed", invalidateDisplay); screen?.removeListener("display-metrics-changed", invalidateDisplay); selections.clear(); titles.clear(); for (const g of games.values()) stopGame(g); },
+    close() { closed = true; wheelLights.close(); menuGateway.close(); if (timer !== null) clearTimer(timer); timer = null; screen?.removeListener("display-removed", invalidateDisplay); screen?.removeListener("display-metrics-changed", invalidateDisplay); screen?.removeListener("display-added", invalidateDisplay); selections.clear(); titles.clear(); for (const g of games.values()) stopGame(g); },
   };
 }
 module.exports = { createSpatialOverlays };

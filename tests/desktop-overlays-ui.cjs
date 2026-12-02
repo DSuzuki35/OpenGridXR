@@ -51,7 +51,7 @@ const assert = require("node:assert/strict");
     assert.match(await page.getByLabel("Selected source", { exact: true }).innerText(), /1600 × 1200/);
     assert.equal(await page.getByLabel("Current monitors").inputValue(), "", "picker may clear without losing selected source identity");
     await page.evaluate(id => { window.fixtureStatus = { items: [{ id, sourceKind: "desktop", sourceReference: "-42", source: null }], shortcutErrors: [] }; }, (await state()).spatialOverlays.items[0].id);
-    await page.waitForFunction(() => document.querySelector('[aria-label="Selected source"]').textContent.includes("Select a source for this app run"));
+    await page.waitForFunction(() => document.querySelector('[aria-label="Selected source"]').textContent.includes("Saved monitor · waiting for connection"));
     assert.deepEqual([(await state()).spatialOverlays.items[0].width, (await state()).spatialOverlays.items[0].height], [1440, 1080], "4:3 monitor selection preserves its natural aspect within capture limits");
     await page.getByLabel("Current monitors").selectOption("-43");
     await page.getByRole("button", { name: "Use this monitor", exact: true }).click();

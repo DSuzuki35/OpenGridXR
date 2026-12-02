@@ -12,14 +12,18 @@ A Windows OpenXR toolkit for **iRacing** and **Le Mans Ultimate**. Place a wheel
 
 If you run into an issue, feel free to clone or fork the repository, open it with your favorite AI coding tool, and ask it to investigate and fix the problem. Review and test the changes, then submit a pull request with a short explanation and your test results. See [Contributing](CONTRIBUTING.md) for build instructions. A reply or merge is not guaranteed.
 
-## Version 1.3.2
+## Version 1.3.3
 
-Version 1.3.2 includes:
+Version 1.3.3 includes:
+
+- **Monitor and stream fixes:** saved Spatial Overlay monitors reconnect after restart; Clean Output opens on the primary monitor if its saved destination is missing. Fixed wheel-stream flicker during dashboard updates.
+- **Sharper Artemis and X29+:** finer geometry and compressed textures with offline mipmaps reduce texture memory while preserving more surface detail. Wheel-only render resolution adapts to the submitted headset views; driver views remain at 4096 pixels per eye.
+- **Experimental driver improvements:** grip fitting for Artemis/X29+, fuller forearm sleeves and a shoulder fade when the torso is hidden. Hand contact and paddle clearance remain approximate.
 
 - **3D wheels in Clean Output:** enable **Show in stream** to include the wheel, LEDs, dashboard and enabled driver. Works with screenless wheels too, reusing the rendered VR image.
 - **Artura improvements:** realistic materials, red/blue controls and USB rotary animation, contributed by **Rak3tenmann**. Dark-surface material findings also improve Artemis/X29+.
 
-- **GSI Artemis and X29+:** detailed materials, sharper encoders and 2048-pixel rendering per eye. Models supplied by Gomez Sim Industries. [Preview and setup](docs/steering-wheels.md)
+- **GSI Artemis and X29+:** detailed materials, sharper encoders and up to 2048-pixel wheel-only rendering per eye. Models supplied by Gomez Sim Industries. [Preview and setup](docs/steering-wheels.md)
 - **Artemis UltraLink:** live mode names in the ring windows and optional colored game values on the knobs. [SimHub setup](docs/simhub-wheel-lights.md)
 - **Improved experimental driver:** fitted grips, smoother joints and corrected sleeve contours; a 4096-pixel driver view improves wheel clarity with hands enabled. [Controls](docs/driver-test.md#fit-the-seat-and-body)
 - **SteadyXR 1.1.0 output controls and presets:** exact window sizing, borderless mode, live output changes and Dan Suzuki Motion On. [Stream setup](docs/streaming.md)

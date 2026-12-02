@@ -536,10 +536,6 @@ void publish_owned(Session &s, const XrFrameEndInfo *end, const XrCompositionLay
                                          v.subImage.imageArrayIndex, &box);
     }
     s.context->Flush();
-    if (FAILED(s.sharedKey->ReleaseSync(1))) {
-        s.channel.unlock();
-        return;
-    }
     f->producer = GetCurrentProcessId();
     f->published = now;
     f->sequence = ++s.capturedFrames;
@@ -628,11 +624,24 @@ void publish_owned(Session &s, const XrFrameEndInfo *end, const XrCompositionLay
             // Both providers identify the scene with the submitted projection pose.
             // A different space or display time would mask the wrong game image.
             if (depth.time == end->displayTime && depth.space == p->space &&
-                std::memcmp(&v.pose, &depth.eyes[eye].pose, sizeof(XrPosef)) == 0)
+                std::memcmp(&v.pose, &depth.eyes[eye].pose, sizeof(XrPosef)) == 0) {
                 s.streamDepth.publish(s.device.Get(), s.context.Get(), depth.eyes[eye], f->depth);
+                if (s.streamDepth.pending()) {
+                    // This frame has valid occlusion, but the prior GPU reader
+                    // still owns its transfer. Skip the pair rather than flash
+                    // an unmasked overlay; color has not been published yet.
+                    s.sharedKey->ReleaseSync(0);
+                    s.channel.unlock();
+                    return;
+                }
+            }
         }
     } else {
         s.streamDepth.discardTexture();
+    }
+    if (FAILED(s.sharedKey->ReleaseSync(1))) {
+        s.channel.unlock();
+        return;
     }
     f->width = r.extent.width;
     f->height = r.extent.height;

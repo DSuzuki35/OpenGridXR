@@ -41,6 +41,38 @@ struct Fixtures {
         check(bool(out),"write material fixture");
         return path;
     }
+    // A calibrated sleeve plane in front of the opaque wheel. Its shoulder is
+    // at z=.10 m; moving the plane samples the fade without relying on artwork.
+    fs::path sleeve(const char* name,float z) {
+        const auto path=directory/name;
+        std::ofstream out(path,std::ios::binary);
+        auto bytes=[&](const auto& value){out.write(reinterpret_cast<const char*>(&value),sizeof(value));};
+        out.write("AGDRVR1",8);
+        const uint32_t header[]{5,4,6,1,241,2,1};bytes(header);
+        for(unsigned c=0;c<4;c++) {
+            const float attributes[]{c&1?.5f:-.5f,c&2?.5f:-.5f,z/.3f,0,0,1,.75f,.5f,1};
+            const uint32_t joints[4]{};const float weights[]{1,0,0,0};
+            bytes(attributes);bytes(joints);bytes(weights);
+        }
+        const uint32_t indices[]{0,1,2,1,3,2};bytes(indices);
+        const driver_fit::Matrix identity;
+        for(unsigned f=0;f<241;f++)bytes(identity);
+        const float bounds[]{-.5f,-.5f,z/.3f,.5f,.5f,z/.3f};
+        for(unsigned i=0;i<241*4;i++)bytes(bounds);
+        const driver_fit::Metadata metadata{.3f,{0,0,0},{.2f,.2f},{.2f,.2f}};bytes(metadata);
+        const uint32_t role=0;bytes(role);
+        driver_fit::Frame frame;
+        for(auto& side:frame.points) {
+            const driver_fit::Vec points[]{{0,0,.1f},{.132287566f,0,-.05f},{0,0,-.2f},
+                {0,-.15f,0},{0,-.3f,0},{0,-.45f,0},{0,0,-.3f}};
+            for(unsigned i=0;i<7;i++)side[i]=points[i]*(1/.3f);
+        }
+        for(unsigned f=0;f<241;f++)bytes(frame);
+        const Pixel cloth{180,180,180,0},normal{128,128,255,255};
+        bytes(cloth);bytes(cloth);bytes(normal);bytes(normal);
+        check(bool(out),"write calibrated sleeve fixture");
+        return path;
+    }
 };
 
 int main() {
@@ -50,29 +82,42 @@ int main() {
         check(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,nullptr,0,
             D3D11_SDK_VERSION,dev.put(),nullptr,context.put())),"create WARP device");
         {
-            MeshTargetCache cache;cache.useDetailed(0,true);cache.useDetailed(2,true);
-            auto& detailed=cache.select(false,2048,2048);
-            check(detailed.prepare(dev.get(),2048,2048,false,false,1),"allocate detailed wheel targets");
-            auto* detailedDepth=detailed.depth.get();auto* detailedColor=detailed.color.get();
-            auto& ordinary=cache.select(false,1024,1024);
+            MeshTargetCache cache;
+            const unsigned sizes[]{1024,1536,2048};
+            Com<ID3D11Texture2D> originalDepth[3];
+            for(unsigned slot=0;slot<3;slot++) {
+                auto& targets=cache.select(false,sizes[slot],sizes[slot],true,slot);
+                check(targets.prepare(dev.get(),sizes[slot],sizes[slot],false,false,1),"allocate detailed size class");
+                originalDepth[slot].value=targets.depth.get();originalDepth[slot]->AddRef();
+            }
+            for(unsigned round=0;round<4;round++)for(unsigned slot=0;slot<3;slot++) {
+                auto& targets=cache.select(false,sizes[slot],sizes[slot],true,slot);
+                check(targets.prepare(dev.get(),sizes[slot],sizes[slot],false,false,1) &&
+                      targets.depth.get()==originalDepth[slot].get(),
+                      "alternating detailed sizes preserve each class's GPU resources");
+            }
+            auto& ordinary=cache.select(false,1024,1024,false,3);
             check(ordinary.prepare(dev.get(),1024,1024,false,false,1),"allocate ordinary wheel targets");
             auto* ordinaryDepth=ordinary.depth.get();
-            for(unsigned round=0;round<4;round++) {
-                auto& high=cache.select(round%2!=0,2048,2048);
-                check(high.prepare(dev.get(),2048,2048,false,false,1) && high.depth.get()==detailedDepth && high.color.get()==detailedColor,
-                    "alternating detailed wheel and driver draws reuse the same 2048 resources");
-                auto& low=cache.select(false,1024,1024);
-                check(low.prepare(dev.get(),1024,1024,false,false,1) && low.depth.get()==ordinaryDepth,
-                    "alternating 2048/1024 overlays preserve ordinary resources");
-            }
-            auto& driver=cache.select(true,4096,4096);
+            check(ordinaryDepth!=originalDepth[0].get(),"ordinary wheel remains separate from detailed 1024 targets");
+            auto& driver=cache.select(true,4096,4096,false,4);
             check(driver.prepare(dev.get(),4096,4096,true,false,og::wheel_render_samples(4096,4)),"4K driver retains separate resources");
-            check(driver.samples==1 && !driver.sampleColor && !driver.sampleEmission, "4K avoids multiplying memory by four MSAA samples");
+            check(driver.samples==1 && !driver.sampleColor && !driver.sampleEmission,"4K avoids multiplying memory by four MSAA samples");
             cache.releaseDriver();
-            check(cache.select(false,2048,2048).depth.get()==detailedDepth,"releasing an older driver keeps active detailed wheels intact");
-            cache.useDetailed(0,false);check(cache.hasDetailed(),"second detailed wheel retains the shared targets");
-            cache.useDetailed(2,false);check(!cache.hasDetailed(),"last detailed wheel disable releases 2048 targets");
-            check(cache.select(false,1024,1024).depth.get()==ordinaryDepth,"detailed release preserves active ordinary wheel targets");
+            check(cache.select(false,2048,2048,true,2).depth.get()==originalDepth[2].get(),"driver release preserves detailed targets");
+            check(cache.select(false,1024,1024,true,5).depth.get()==originalDepth[0].get(),"two slots at the same size share resources");
+            cache.select(false,1536,1536,true,0);
+            check(cache.select(false,1024,1024,true,5).depth.get()==originalDepth[0].get(),"resizing one slot preserves a class still in use");
+            cache.useDetailed(5,false);
+            auto& resized=cache.select(false,1024,1024,true,5);
+            check(resized.prepare(dev.get(),1024,1024,false,false,1) && resized.depth.get()!=originalDepth[0].get(),
+                  "disabling the final class user releases its resources");
+            cache.select(false,1536,1536,true,5);
+            auto& returned=cache.select(false,1024,1024,true,0);
+            check(!returned.depth,"resizing the final class user releases its resources");
+            for(unsigned slot:{0u,1u,2u,5u})cache.useDetailed(slot,false);
+            check(!cache.hasDetailed(),"disabling all detailed slots releases every detailed size class");
+            check(cache.select(false,1024,1024,false,3).depth.get()==ordinaryDepth,"detailed release preserves ordinary wheel targets");
         }
         Fixtures fixtures;
         const Pixel polished{128,128,50,200},rough{128,128,220,200},tilted{180,170,50,200};
@@ -205,7 +250,57 @@ int main() {
         for(unsigned value:{203u,216u,229u}) adjacent(2,value); // rough rubber: .80 to .90
 
         check(render(legacyFile,0)==legacy,"switching back to v5 clears material state");
-        std::cout<<"PASS: WARP material shading, selective smooth GSI response, zero-AO coverage, legacy fallback and payload validation.\n";
+        const auto hiddenSleeve=fixtures.sleeve("hidden.agd",.10f);
+        const auto partialSleeve=fixtures.sleeve("partial.agd",.265f);
+        const auto solidSleeve=fixtures.sleeve("solid.agd",.40f);
+        // Exercise both the MSAA wheel path and the single-sample driver path.
+        for(unsigned dimension:{64u,2052u}) {
+            desc.Width=desc.Height=dimension;desc.Usage=D3D11_USAGE_DEFAULT;
+            desc.BindFlags=D3D11_BIND_RENDER_TARGET;desc.CPUAccessFlags=0;
+            check(SUCCEEDED(dev->CreateTexture2D(&desc,nullptr,target.put())) &&
+                  SUCCEEDED(dev->CreateRenderTargetView(target.get(),nullptr,view.put())),"create shoulder overlap target");
+            desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+            check(SUCCEEDED(dev->CreateTexture2D(&desc,nullptr,staging.put())),"create shoulder readback");
+            auto overlap=[&](const fs::path& sleeve,bool torso) {
+                renderer.forgetDriver(0);
+                if(!sleeve.empty()) {
+                    const float mount[]{1,0,0,0,0,1,0,0,0,0,1,0};
+                    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(4);
+                    while(!renderer.selectDriver(dev.get(),0,sleeve.wstring(),0,mount,0,2,torso,false,{},.3f,{})) {
+                        check(!renderer.driverFailed(0) && !renderer.driverFitLimited() &&
+                              std::chrono::steady_clock::now()<deadline,"load calibrated shoulder fixture");
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    }
+                }
+                MeshEyeParameters p{};p.eyeLocal[2]=.5f;p.model[0]=.3f;p.model[1]=1;
+                check(renderer.aperture(p),"project shoulder fixture");
+                p.aperture[0]=p.aperture[1]=0;p.aperture[2]=p.aperture[3]=.3f;
+                check(renderer.render(dev.get(),context.get(),target.get(),desc.Format,nullptr,p,view.get(),nullptr,0),"render shoulder overlap");
+                context->CopyResource(staging.get(),target.get());
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                check(SUCCEEDED(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped)),"read shoulder overlap");
+                std::array<Pixel,64> pixels;
+                for(unsigned y=0;y<8;y++)for(unsigned x=0;x<8;x++) {
+                    const auto* at=static_cast<const uint8_t*>(mapped.pData)+(dimension/2-4+y)*mapped.RowPitch+(dimension/2-4+x)*4;
+                    std::copy_n(at,4,pixels[y*8+x].begin());
+                }
+                context->Unmap(staging.get(),0);return pixels;
+            };
+            const auto background=overlap({},false);
+            const auto hidden=overlap(hiddenSleeve,false);
+            check(hidden==background,"fully faded shoulder reveals the wheel without erasing its pixels");
+            const auto partial=overlap(partialSleeve,false),solid=overlap(partialSleeve,true);
+            unsigned revealed=0,covered=0;
+            for(unsigned i=0;i<partial.size();i++) {
+                check(partial[i][3]==255,"partial shoulder fade never punches an alpha hole in the wheel");
+                revealed+=partial[i]==background[i];covered+=partial[i]==solid[i];
+            }
+            check(revealed>16 && covered>16 && revealed+covered==64,
+                  "partial shoulder coverage reveals both the opaque wheel and sleeve");
+            check(overlap(solidSleeve,false)==overlap(solidSleeve,true),"sleeves away from the shoulder remain solid");
+            renderer.forgetDriver(0);
+        }
+        std::cout<<"PASS: WARP material shading, detailed size-class reuse/release, shoulder overlap coverage, legacy fallback and payload validation.\n";
         return 0;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }

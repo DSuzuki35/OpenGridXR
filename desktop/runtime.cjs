@@ -121,7 +121,9 @@ function outputArgs(profile, displays) {
   const display =
     id === "primary"
       ? displays.find((d) => d.primary)
-      : displays.find((d) => d.id === id);
+      // This is the output window destination, not a capture source. Keep a
+      // missing saved choice intact but open visibly on the current primary.
+      : displays.find((d) => d.id === id) || displays.find((d) => d.primary);
   if (!display)
     throw new Error(
       "The selected output display is no longer available. Choose a connected monitor.",

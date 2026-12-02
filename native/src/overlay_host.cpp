@@ -818,7 +818,11 @@ struct Host {
             ack(slot, frame, "dropped", "gpu-busy");
             return;
         }
-        s.frames[index] = {};
+        // The resource still belongs to this source while its next paint is
+        // pending. Completed wheel-stream pixels reference this generation;
+        // erasing it would invalidate them on every A/B/A dashboard handoff.
+        // Keep only identity: no reader may import unfinished dashboard pixels.
+        s.frames[index] = {b->generation};
         channel.unlock();
         D3D11_QUERY_DESC query{D3D11_QUERY_EVENT, 0};
         if (FAILED(device->CreateQuery(&query, &p->done))) {

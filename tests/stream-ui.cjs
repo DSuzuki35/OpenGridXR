@@ -5,6 +5,7 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'opengrid-stream-ui-'));
   const doc=createDocument();doc.profiles[0].stream.preserveFullFrame=true;
   const profile=doc.profiles[0];
+  profile.stream.displayId='99999999999999999999';
   Object.assign(profile.helmet,{visorPosition:'open',visorHotkey:true,visorTint:40,visorTintColor:'#ff0000'});
   Object.assign(profile.colorCorrection,{enabled:true,preset:'custom'});
   profile.colorCorrection.presets.custom.brightness=150;
@@ -19,6 +20,9 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     const page=await app.firstWindow();page.setDefaultTimeout(20000);
     const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error('Renderer error:',error.message);});
     await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Stream',exact:true}).click();
+    assert.equal(await page.getByLabel('Output display',{exact:true}).inputValue(),'99999999999999999999');
+    assert.equal(await page.locator('#output-display option:checked').textContent(),'Previously selected display · using primary');
+    await page.getByText('The saved output display is disconnected.',{exact:false}).waitFor();
     assert.equal(await page.getByRole('group',{name:'Profile mode',exact:true}).count(),0);
     assert.equal(await page.locator('.mode-switch').count(),0);
     const fullFrame=page.getByRole('switch',{name:'Keep full render area for stream',exact:true});
@@ -112,6 +116,7 @@ const fs=require('node:fs/promises'), path=require('node:path'), os=require('nod
     await page.getByRole('button',{name:'Save profile',exact:true}).click();
     await page.getByRole('button',{name:'Profile saved',exact:true}).waitFor();
     let saved=(await page.evaluate(()=>window.openGrid.load())).document.profiles[0];
+    assert.equal(saved.stream.displayId,'99999999999999999999','Fallback destination must not replace the saved monitor selection');
     assert.equal(saved.stream.pitchLock,25);assert.equal(saved.stream.adaptiveHorizon,true);
     assert.equal(saved.stream.stabilize,false);assert.equal(saved.stream.smoothing,70);
     assert.equal(saved.stream.preserveFullFrame,true);assert.equal(Object.hasOwn(saved,'mode'),false);

@@ -9,6 +9,8 @@ import {colorPresetIsIdentity, resolvedColorPreset} from "../color-correction.mj
 import {api, isBrowserPreview} from "../api.mjs";
 import {StreamHelmetPreview, StreamHelmetControls} from './StreamHelmet.jsx';
 export default function StreamPage({profile,dirty,busy,launch,applyOutput,changeGroup,change,displays,displayError,setExtraSymmetric,changeExtraArea,importSteadyXr,importReport,dismissImportReport,helmetAvailable,colorCorrectionAvailable,discardFraming}) {
+  const missingOutputDisplay = profile.stream.displayId && profile.stream.displayId !== 'primary' && !displays.some(display => display.id === profile.stream.displayId);
+  const fallbackOutputDisplay = missingOutputDisplay && displays.some(display => display.primary);
   const followSession = !dirty && !isBrowserPreview && (helmetAvailable && profile.stream.helmet?.enabled || colorCorrectionAvailable && profile.colorCorrection?.enabled);
   const [session, setSession] = useState(null);
   useEffect(() => {
@@ -213,17 +215,13 @@ export default function StreamPage({profile,dirty,busy,launch,applyOutput,change
                                 {display.width} × {display.height}
                               </option>
                             ))}
-                          {profile.stream.displayId &&
-                            profile.stream.displayId !== "primary" &&
-                            !displays.some(
-                              (display) =>
-                                display.id === profile.stream.displayId,
-                            ) && (
+                          {missingOutputDisplay && (
                               <option value={profile.stream.displayId}>
-                                Previously selected display · unavailable
+                                {fallbackOutputDisplay ? 'Previously selected display · using primary' : 'Previously selected display · unavailable'}
                               </option>
                             )}
                         </select>
+                        {fallbackOutputDisplay && <small>The saved output display is disconnected. Clean Output will open on the primary display. Your saved selection is kept for when it returns.</small>}
                       </div>
                       <div className="select-field">
                         <label htmlFor="output-window-mode">Window mode</label>

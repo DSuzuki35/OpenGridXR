@@ -29,7 +29,7 @@ iRacing uses the depth supplied with a native D3D11 stereo OpenXR projection. Th
 
 ## Monitor capture and desktop interaction
 
-Choose **Monitor**, **Refresh monitors**, then **Use this monitor** and save the profile. Monitor permission lasts for the current OpenGrid run. A saved display reference alone never starts capture. Removing a monitor or changing its geometry/DPI revokes that selection; explicitly choose the current monitor again. Capture includes the ordinary Windows cursor. Turning the overlay off, setting opacity to zero, disabling spatial overlays or ending the XR session stops capture and withdraws its desktop input target.
+Choose **Monitor**, **Refresh monitors**, then **Use this monitor** and save the profile. The saved monitor reconnects automatically after restarting OpenGrid or reconnecting the display. Resolution and DPI changes refresh the capture and pointer bounds. A missing monitor never falls back to another display; reconnect it or select another one. Capture includes the ordinary Windows cursor. Turning the overlay off, setting opacity to zero, disabling spatial overlays or ending the XR session stops capture and withdraws its desktop input target.
 
 The source summary below the picker shows the chosen monitor and physical resolution, application-window title, or dashboard title and URL. It stays visible when the picker clears or the desktop is hidden. **Showing in VR** means the native layer has actually consumed a rendered frame; a selection alone is labeled **Selected · not showing in VR**. Restarting OpenGrid requires selecting monitor/window capture again; a saved label never grants capture permission.
 

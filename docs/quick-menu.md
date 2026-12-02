@@ -22,7 +22,7 @@ In the source editor, change or unbind **Menu visibility** and **Menu select** k
 | --- | --- |
 | Cycle VR color preset | Color correction enabled at session start |
 | Toggle Performance HUD or change its layout | HUD enabled at session start |
-| Show/hide a saved overlay, including desktop | Saved source available; desktop/window capture explicitly selected in this app run |
+| Show/hide a saved overlay, including desktop | Saved source available; monitors reconnect from the saved selection, windows must be selected for this app run |
 | Center VR in game | Saved game-recenter shortcut matching the sim |
 | Recenter overlays | Active local overlay anchors |
 

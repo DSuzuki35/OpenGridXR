@@ -182,15 +182,13 @@ test("the active game's host follows the selected profile's overlay recenter sho
   } finally { f.controller.close(); }
 });
 
-test("monitor capture requires live explicit selection and uses physical negative mixed-DPI bounds", async () => {
+test("saved monitor selection restores on startup using fresh capture sources and physical mixed-DPI bounds", async () => {
   const f = await fixture();
   try {
     f.controller.update(f.doc); await f.settle();
-    assert.equal(f.windows.length, 0, "a saved display ID grants no capture");
-    assert.equal(f.controller.status("iracing").items[0].status, "select-display");
+    assert.equal(f.windows.length, 1, "the explicitly saved monitor restores without selecting it again");
     assert.deepEqual(await f.controller.listDisplays(), [{ id: "-42", name: "Left monitor", x: -1920, y: 0, width: 1920, height: 1080, scaleFactor: 1.5 }]);
     await assert.rejects(() => f.controller.selectDisplay("iracing", f.item.id, "7"), /available/i);
-    await f.controller.selectDisplay("iracing", f.item.id, "-42"); await f.settle();
     assert.equal(f.windows.length, 1);
     const config = f.commands.filter(c => c.op === "configure").at(-1);
     assert.deepEqual([config.desktopMode, config.desktopX, config.desktopY, config.desktopWidth, config.desktopHeight], [1, -1920, 0, 1920, 1080]);
@@ -211,7 +209,7 @@ test("monitor capture requires live explicit selection and uses physical negativ
   } finally { f.controller.close(); }
 });
 
-test("monitor removal and replacement never silently resume a saved display reference", async () => {
+test("monitor removal stops capture and reconnect restores only the saved monitor", async () => {
   const f = await fixture();
   try {
     await f.controller.selectDisplay("iracing", f.item.id, "-42"); f.controller.update(f.doc); await f.settle();
@@ -220,11 +218,16 @@ test("monitor removal and replacement never silently resume a saved display refe
     assert.equal(first.destroyed, true, "hotplug immediately clears capture and input");
     assert.equal(f.controller.status("iracing").items[0].source, null, "hotplug immediately clears the selected identity");
     assert.equal(f.commands.at(-1).op, "clear");
-    f.setDisplays([f.display]); f.screen.emit("display-added", {}, f.display); await f.settle();
+    const other = { ...f.display, id: 7, label: "Other monitor" };
+    f.setDisplays([other]); f.screen.emit("display-added", {}, other); await f.settle();
     assert.equal(f.windows.length, 1);
     assert.equal(f.controller.status("iracing").items[0].status, "select-display");
-    await f.controller.selectDisplay("iracing", f.item.id, "-42"); await f.settle();
+    f.setDisplays([f.display]);
+    f.setSources([{id:"screen:12:0", name:"Left monitor", display_id:"-42"}]);
+    f.screen.emit("display-added", {}, f.display); await f.settle();
     assert.equal(f.windows.length, 2);
+    let restored; f.captureSessions.at(-1).capture({frame:f.windows.at(-1).webContents.mainFrame}, value => restored=value);
+    assert.equal(restored.video.id,"screen:12:0","reconnect enumerates the new transient source handle");
     f.item.opacity = 0; f.controller.update(f.doc);
     assert.equal(f.windows[1].destroyed, true, "opacity zero stops capture immediately");
     assert.throws(() => f.controller.desktopAction("iracing", f.item.id, "leftClick"));
@@ -240,7 +243,42 @@ test("changed monitor geometry invalidates selection before another click", asyn
     f.screen.emit("display-metrics-changed", {}, f.display, ["bounds", "scaleFactor"]);
     assert.equal(f.windows[0].destroyed, true);
     assert.throws(() => f.controller.desktopAction("iracing", f.item.id, "leftClick"));
+    await f.settle();
+    assert.equal(f.windows.length,2,"capture reconnects after refreshing the physical bounds");
+    assert.throws(() => f.controller.desktopAction("iracing", f.item.id, "leftClick"),/unavailable/,
+      "input waits for a new frame rather than using the previous mapping");
   } finally { f.controller.close(); }
+});
+
+test("delayed monitor enumeration cannot restore a disabled or changed saved source", async () => {
+  for (const change of [f => {f.item.enabled=false;}, f => {f.item.displayId="7";}]) {
+    const f=await fixture();
+    try {
+      let finish;
+      f.setCaptureLookup(() => new Promise(resolve => {finish=resolve;}));
+      f.controller.update(f.doc); await f.settle();
+      assert.equal(typeof finish,"function");
+      change(f); f.controller.update(f.doc);
+      finish([{id:"screen:12:0",name:"Left monitor",display_id:"-42"}]); await f.settle();
+      assert.equal(f.windows.length,0,"obsolete capture enumeration cannot create a window");
+      assert.throws(() => f.controller.desktopAction("iracing",f.item.id,"leftClick"),/unavailable/);
+    } finally {f.controller.close();}
+  }
+});
+
+test("a restored monitor captures the current source handle after a fresh app instance", async () => {
+  const first=await fixture();
+  first.controller.update(first.doc); await first.settle();
+  const saved=structuredClone(first.doc); first.controller.close();
+  const next=await fixture();
+  try {
+    next.setSources([{id:"screen:99:0",name:"Left monitor",display_id:"-42"}]);
+    next.controller.update(saved); await next.settle();
+    assert.equal(next.windows.length,1);
+    let result;
+    next.captureSessions[0].capture({frame:next.windows[0].webContents.mainFrame}, value => result=value);
+    assert.equal(result.video.id,"screen:99:0");
+  } finally {next.controller.close();}
 });
 
 test("physical mouse and unnormalized legacy eye input refuse synthetic interaction", async () => {
@@ -381,8 +419,6 @@ test("selected monitor identity persists through hide and session stop without r
   const f = await fixture();
   try {
     f.controller.update(f.doc); await f.settle();
-    assert.equal(f.controller.status("iracing").items[0].source, null, "a saved ID is not a selection");
-    await f.controller.selectDisplay("iracing", f.item.id, "-42"); f.controller.update(f.doc); await f.settle();
     const selected = { kind: "desktop", reference: "-42", name: "Left monitor", detail: "1920 × 1080", displaying: false };
     assert.deepEqual(f.controller.status("iracing").items[0].source, selected);
     f.windows[0].webContents.emit("paint", { texture: {} });
@@ -401,7 +437,7 @@ test("selected monitor identity persists through hide and session stop without r
     assert.equal(f.controller.status("iracing").items[0].source, null, "an identity mismatch immediately revokes the label");
     f.setDisplays([f.display]); f.item.displayId = "123"; f.controller.update(f.doc); await f.settle();
     f.item.displayId = "-42"; f.controller.update(f.doc); await f.settle();
-    assert.equal(f.controller.status("iracing").items[0].source, null, "restoring an old reference never restores consent");
+    assert.deepEqual(f.controller.status("iracing").items[0].source, selected, "restoring a saved reference reconnects the selected monitor");
   } finally { f.controller.close(); }
 });
 

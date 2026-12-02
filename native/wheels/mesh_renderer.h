@@ -59,28 +59,36 @@ struct MeshTargets {
     bool prepare(ID3D11Device*,uint32_t,uint32_t,bool bloom,bool masks,uint32_t sampleCount) noexcept;
 };
 
-// Intermediate targets are shared by all slots in a size class. In particular,
-// the detailed wheels with/without a driver reuse one 2048px set instead of
-// forcing detailed/ordinary/driver allocations on every alternating overlay draw.
+// Intermediate targets are shared by slots at the same size, never across
+// different detailed-wheel sizes. Retire a class when its final slot leaves it.
 class MeshTargetCache {
     MeshTargets ordinary;
-    std::unique_ptr<MeshTargets> driver,detailed;
-    std::array<bool,15> detailedUsers{};
+    std::unique_ptr<MeshTargets> driver;
+    std::array<std::unique_ptr<MeshTargets>,3> detailed;
+    std::array<unsigned,15> detailedUsers{};
+    void useClass(unsigned slot,unsigned sizeClass) {
+        if(detailedUsers.at(slot)==sizeClass)return;
+        detailedUsers.at(slot)=sizeClass;
+        for(unsigned i=0;i<detailed.size();++i) {
+            bool used=false;for(unsigned user:detailedUsers)used|=user==i+1;
+            if(!used)detailed[i].reset();
+        }
+    }
 public:
     void useDetailed(unsigned slot,bool enabled) {
-        detailedUsers.at(slot)=enabled;
-        bool any=false;for(bool used:detailedUsers)any=any || used;
-        if(!any)detailed.reset();
+        if(!enabled)useClass(slot,0);
     }
-    bool hasDetailed() const {return bool(detailed);}
+    bool hasDetailed() const {for(const auto& item:detailed)if(item)return true;return false;}
     void releaseDriver() {driver.reset();}
-    // A detailed model without a driver keeps its own set at whatever size the
-    // headset needs, so it never thrashes the targets of ordinary wheels.
-    MeshTargets& select(bool withDriver,unsigned width,unsigned height,bool detailedModel=false) {
-        if((width==2048 && height==2048) || (detailedModel && !withDriver)) {
-            if(!detailed)detailed=std::make_unique<MeshTargets>();
-            return *detailed;
+    MeshTargets& select(bool withDriver,unsigned width,unsigned height,bool detailedModel=false,unsigned slot=0) {
+        const unsigned sizeClass=width!=height?0:width==1024?1:width==1536?2:width==2048?3:0;
+        if(sizeClass && ((detailedModel && !withDriver) || width==2048)) {
+            useClass(slot,sizeClass);
+            auto& item=detailed[sizeClass-1];
+            if(!item)item=std::make_unique<MeshTargets>();
+            return *item;
         }
+        useClass(slot,0);
         if(withDriver) {
             if(!driver)driver=std::make_unique<MeshTargets>();
             return *driver;

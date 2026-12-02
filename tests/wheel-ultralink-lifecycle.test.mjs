@@ -28,12 +28,14 @@ test('UltraLink without RGB lights forwards changes, clears stale state and stop
     hostFactory:()=>({start(){},running:()=>true,close(){},send(c){if(c.op==='wheelUltraLink' && rejectLabel){rejectLabel=false;return false;}commands.push(c);return true;},state:()=>({available:true,capacity:1,frameErrors:{},slots:[]})}),
   });
   const doc=createDocument(),settings=doc.profiles[0].spatialOverlays;
-  const wheel={...createSpatialOverlay(),wheelModel:'artemis',enabled:true,wheelUltraLink:true,wheelLights:false};
+  const wheel={...createSpatialOverlay(),wheelModel:'artemis',enabled:true,showInStream:true,wheelUltraLink:true,wheelLights:false};
   settings.enabled=true;settings.items=[wheel];
   const wait=async predicate=>{for(let i=0;i<200 && !predicate();i++)await delay(10);assert.ok(predicate());};
   const updates=()=>commands.filter(c=>c.op==='wheelUltraLink');
   try {
     controller.update(doc);await wait(()=>connected);
+    assert.equal(commands.findLast(c=>c.op==='configure').showInStream,true,
+      'the rendered wheel can stream without a dashboard URL');
     const pump=[...timers.values()].find(t=>t.ms===33).fn;
     pump();assert.equal(updates().length,1);
     assert.equal(Buffer.from(updates()[0].name00,'hex').toString('utf8'),'Überholen');

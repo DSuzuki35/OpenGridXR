@@ -193,10 +193,11 @@ StreamDepthPublisher::~StreamDepthPublisher() = default;
 void StreamDepthPublisher::discardTexture() {
     if (impl_) impl_->target = {};
 }
-void StreamDepthPublisher::reset() { impl_.reset(); }
+void StreamDepthPublisher::reset() { impl_.reset(); pending_ = false; }
 bool StreamDepthPublisher::publish(ID3D11Device* device, ID3D11DeviceContext* context,
                                    const CockpitDepthEye& eye, CapturedDepth& output) {
     output = {};
+    pending_ = false;
     CapturedDepth depth{};
     if (!immediateOn(device, context) || !describe(device, eye, depth)) return false;
     if (!impl_ || impl_->device.Get() != device) {
@@ -212,8 +213,10 @@ bool StreamDepthPublisher::publish(ID3D11Device* device, ID3D11DeviceContext* co
     // The color channel serializes publication and retirement. If the reader
     // skipped the retired depth, reclaim key 1. If it still owns the GPU
     // resource, skip this sample and reuse the allocation once released.
-    if (target.key->AcquireSync(0, 0) != S_OK && target.key->AcquireSync(1, 0) != S_OK)
-        return false;
+    auto acquired = target.key->AcquireSync(0, 0);
+    if (acquired == WAIT_TIMEOUT) acquired = target.key->AcquireSync(1, 0);
+    pending_ = acquired == WAIT_TIMEOUT;
+    if (acquired != S_OK) return false;
     const bool drawn = impl_->draw(context, eye);
     if (target.key->ReleaseSync(drawn ? 1 : 0) != S_OK || !drawn) {
         target = {};
@@ -263,6 +266,7 @@ StreamDepthReader::StreamDepthReader(StreamDepthReader&&) noexcept = default;
 StreamDepthReader& StreamDepthReader::operator=(StreamDepthReader&&) noexcept = default;
 void StreamDepthReader::reset() {
     valid_ = false;
+    pending_ = false;
     impl_.reset();
 }
 ID3D11ShaderResourceView* StreamDepthReader::view() const {
@@ -271,6 +275,7 @@ ID3D11ShaderResourceView* StreamDepthReader::view() const {
 bool StreamDepthReader::consume(ID3D11Device* device, ID3D11DeviceContext* context,
                                 const CapturedDepth& depth, bool newSession) {
     valid_ = false;
+    pending_ = false;
     if (newSession) reset();
     if (!depth.texture || !depth.generation || !depth.width || !depth.height ||
         !validMapping(depth) || !immediateOn(device, context)) return false;
@@ -280,8 +285,10 @@ bool StreamDepthReader::consume(ID3D11Device* device, ID3D11DeviceContext* conte
         if (!next->open(device, context, depth)) return false;
         impl_ = std::move(next);
     }
-    if (depth.width != impl_->width || depth.height != impl_->height ||
-        impl_->key->AcquireSync(1, 0) != S_OK) return false;
+    if (depth.width != impl_->width || depth.height != impl_->height) return false;
+    const auto acquired = impl_->key->AcquireSync(1, 0);
+    pending_ = acquired == WAIT_TIMEOUT;
+    if (acquired != S_OK) return false;
     {
         DepthContext::Scope scope(impl_->copyContext);
         context->CopyResource(impl_->local.Get(), impl_->shared.Get());

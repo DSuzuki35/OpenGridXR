@@ -271,6 +271,14 @@ int main(int argc, char **argv) {
         edit([](auto &d) { d.slots[0].showInStream = 1; });
         auto pixels = render();
         check(pixel(pixels) == 0xff0000ff, "selected RGBA source appears");
+        publish(0, 1, 2, 0xff00ff00);
+        check(textures[0][1].key->AcquireSync(1, 0) == S_OK, "hold next flat stream transfer");
+        check(pixel(render()) == 0xff0000ff,
+              "busy next flat frame preserves the last completed dashboard without flicker");
+        textures[0][1].key->ReleaseSync(1);
+        check(pixel(render()) == 0xff00ff00, "flat dashboard advances when next transfer is readable");
+        publish(0, 0, 3, 0xff0000ff);
+        check(pixel(render()) == 0xff0000ff, "flat stream ring rotates back without a blank frame");
         // A wheel source must not silently become its flat dashboard in Output.
         edit([](auto &d) { d.slots[0].wheelModel[0] = 'w'; });
         check(pixel(render()) == 0xff000000, "wheel without rendered pixels never falls back to dashboard");
@@ -355,6 +363,14 @@ int main(int argc, char **argv) {
                   "both eyes import XR wheel pixels and premultiply alpha once without second opacity");
             check(((pixel(render(), 65, 50) >> 8) & 255) >= 127,
                   "4096 wheel texture retains pixels beyond the desktop stream size limit");
+            edit([](auto &state) { state.slots[0].frames[0] = {50}; });
+            check((pixel(render()) & 255) >= 127,
+                  "completed wheel remains visible while its dashboard resource receives a new paint");
+            edit([](auto &state) { state.slots[0].frames[0] = {51}; });
+            check(pixel(render()) == 0xff000000,
+                  "replaced dashboard resource cannot retain old wheel pixels");
+            publishWheel(eye);
+            check((pixel(render()) & 255) >= 127, "matching source identity restores wheel pixels");
             renderer.suspend();
             edit([](auto &state) {
                 check(!state.streamConsumerPid && !state.streamConsumerBeat,
