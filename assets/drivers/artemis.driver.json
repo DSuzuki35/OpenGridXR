@@ -1,7 +1,7 @@
 {
   "file": "artemis.agd",
   "bytes": 24882160,
-  "sha256": "db033502da150501df9ca75cc097c997398c10fdce00652baa1e4373baa6149a",
+  "sha256": "696e0c177452c63ce0d2cc046a1cd5243fa1e1154e422faeb4a8c8ac53d99d3e",
   "format": 6,
   "vertices": 81354,
   "triangles": 101093,
@@ -44,10 +44,10 @@
     }
   ],
   "maxReachExcessMm": 0,
-  "maxWristFlexDegrees": 42.96995633278999,
-  "maxWristSideBendDegrees": 32.886237618652665,
-  "maxWristSagittalBendDegrees": 42.476280336732636,
-  "maxNeighbourElbowStepMm": 55.39223582586641,
+  "maxWristFlexDegrees": 42.63930345997509,
+  "maxWristSideBendDegrees": 32.3634068501069,
+  "maxWristSagittalBendDegrees": 42.15036121203741,
+  "maxNeighbourElbowStepMm": 57.12352132788514,
   "palmAnchorRootRollLimitDegrees": 36,
   "freeHandPalmRollLimitDegrees": 36,
   "upperArmLengthsMeters": [
@@ -58,5 +58,5 @@
     0.24200000734910482,
     0.24200000734910482
   ],
-  "maxElbowHingeAxisErrorDegrees": 2.0579309483933724e-05
+  "maxElbowHingeAxisErrorDegrees": 2.518993878726007e-05
 }

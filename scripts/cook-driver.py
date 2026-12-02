@@ -129,6 +129,179 @@ mirror = Matrix.Diagonal((-1,1,1,1))
 rest = json.loads((source/'grasp-poses.json').read_text())['Rest']['right']
 grips = {h.name:{p.name:p.matrix_basis.copy() for p in h.pose.bones} for h in [right,left]}
 
+def wrap_grips(wheel_file):
+    """Fit both hands around this wheel's actual handles.
+
+    The authored grip is one generic half-open pose laid over the front of the
+    handle, with the handle passing through the finger roots. Here the glove's
+    palm-side surface is brought onto the wheel surface: a pattern search
+    moves the hand a little (three translations and a turn around the measured
+    handle axis) and flexes every finger joint about its own authored axis,
+    minimising the gap between palm-side glove points and the wheel while
+    penalising any glove point inside it. Joint limits, a distal-joint
+    coupling and similar neighbouring knuckles keep the result a hand.
+    Releases still blend to the Rest pose.
+    """
+    from mathutils import Quaternion
+    from mathutils.bvhtree import BVHTree
+    data=wheel_file.read_bytes()
+    version,vertex_count,index_count=struct.unpack_from('<3I',data,8)
+    start=64 if version==8 else 32
+    mesh=np.frombuffer(data,'<f4',vertex_count*9,start).reshape(vertex_count,9)
+    tris=np.frombuffer(data,'<u4',index_count,start+vertex_count*36).reshape(-1,3).copy()
+    xyz,normals=mesh[:,:3],mesh[:,3:6]
+    face=np.cross(xyz[tris[:,1]]-xyz[tris[:,0]],xyz[tris[:,2]]-xyz[tris[:,0]])
+    flipped=(face*normals[tris].sum(1)).sum(1)<0
+    tris[flipped]=tris[flipped][:,[0,2,1]]
+    to_world=np.array(conversion.inverted())
+    world=xyz @ to_world[:3,:3].T + to_world[:3,3]
+    tree=BVHTree.FromPolygons(world.tolist(),tris.tolist(),all_triangles=True)
+    def depth_mm(point):
+        # Signed distance to the wheel: negative inside its outward-wound shells.
+        location,normal,_,distance=tree.find_nearest(point)
+        return 1000*(distance if (point-location).dot(normal)>=0 else -distance)
+
+    hand=right
+    glove=hand.children[0]
+    to_armature=hand.matrix_world.inverted() @ glove.matrix_world
+    normal_to_armature=to_armature.to_3x3().inverted().transposed()
+    names=[g.name for g in glove.vertex_groups]
+    fingers=('index','middle','ring','pinky')
+    flexion={}
+    for bone in hand.pose.bones:
+        if bone.name in rest and bone.name[-3] in '012' and bone.name.startswith('finger_'):
+            basis=Matrix(rest[bone.name])
+            axis,angle=(basis.inverted() @ grips[hand.name][bone.name]).to_quaternion().to_axis_angle()
+            flexion[bone.name]=(basis.to_quaternion(),Vector(axis),angle,grips[hand.name][bone.name].translation.copy(),basis.to_scale())
+    # A bone runs along its local +Y; flexing about `axis` carries its tip
+    # towards axis x Y, which is therefore the palm side of that segment.
+    palm_side={name:Vector(f[1]).cross(Vector((0,1,0))).normalized() for name,f in flexion.items()}
+    middle=hand.data.bones['finger_middle_0_r']
+    palm_normal=middle.matrix_local.to_3x3() @ palm_side['finger_middle_0_r']
+    samples={}
+    for vertex in glove.data.vertices:
+        best=max(vertex.groups,key=lambda g:g.weight)
+        if best.weight<.5:
+            continue
+        bone=hand.data.bones[names[best.group]]
+        inverse=bone.matrix_local.inverted()
+        local=inverse @ (to_armature @ vertex.co)
+        normal=(normal_to_armature @ vertex.normal).normalized()
+        if bone.name in palm_side:
+            facing=(inverse.to_3x3() @ normal).dot(palm_side[bone.name])
+        elif bone.name=='wrist_r' or bone.name.endswith('_meta_r'):
+            facing=normal.dot(palm_normal)
+        else:
+            facing=0
+        samples.setdefault(bone.name,[]).append((local,facing>.35))
+    for name,points in samples.items():
+        samples[name]=points[::max(1,len(points)//40)]  # an even sample bounds the search time
+    def glove_points():
+        for name,points in samples.items():
+            matrix=hand.matrix_world @ hand.pose.bones[name].matrix
+            for local,palmar in points:
+                yield matrix @ local,palmar
+
+    # Measure the handle under the palm. Its surface normals are all
+    # perpendicular to its axis; nearby vertices give the cross-section centre.
+    bone_point=lambda name:hand.matrix_world @ hand.pose.bones[name].head
+    centre=np.array((bone_point('wrist_r')+bone_point('finger_middle_0_r'))*.5)
+    for radius in (.045,.035,.03,.03):
+        centre=world[np.linalg.norm(world-centre,axis=1)<radius].mean(0)
+    local=np.linalg.norm(world[tris].mean(1)-centre,axis=1)<.04
+    area_normals=np.cross(world[tris[local,1]]-world[tris[local,0]],world[tris[local,2]]-world[tris[local,0]])
+    handle_axis=Vector(np.linalg.eigh(area_normals.T @ area_normals)[1][:,0].tolist())
+    handle_centre=Vector(centre.tolist())
+
+    origin=hand.matrix_world.copy()
+    joints=[f'finger_{finger}_{joint}_r' for finger in fingers for joint in (0,1,2)]+['finger_thumb_1_r','finger_thumb_2_r']
+    limit={0:(-10,88),1:(0,108),2:(0,72)}
+    # A larger turn bends the wrist enough to kink the cuff end of the forearm sleeve.
+    bounds=[(-.025,.025)]*3+[(math.radians(-3),math.radians(3))]
+    for name in joints:
+        if 'thumb' in name:
+            authored=math.degrees(flexion[name][2])
+            bounds.append((math.radians(authored*.3),math.radians(authored+40 if name[-3]=='1' else 65)))
+        else:
+            bounds.append(tuple(math.radians(v) for v in limit[int(name[-3])]))
+    state=[0,0,0,0]+[min(max(math.radians(5),lo),hi) if 'thumb' not in name else flexion[name][2]*.6
+                     for name,(lo,hi) in zip(joints,bounds[4:])]
+    def pose_hand(values):
+        hand.matrix_world=(Matrix.Translation(Vector(values[:3])) @ Matrix.Translation(handle_centre) @
+                           Matrix.Rotation(values[3],4,handle_axis) @ Matrix.Translation(-handle_centre) @ origin)
+        for name,angle in zip(joints,values[4:]):
+            rotation,axis,_,location,scale=flexion[name]
+            hand.pose.bones[name].matrix_basis=Matrix.LocRotScale(location,rotation @ Quaternion(axis,angle),scale)
+        bpy.context.view_layer.update()
+    def cost(values):
+        pose_hand(values)
+        gap=inside=palmar_count=count=0
+        for point,palmar in glove_points():
+            d=depth_mm(point)
+            count+=1
+            inside+=max(0,-d-.3)**2
+            if palmar:
+                palmar_count+=1
+                gap+=min(max(d,0),20)**2
+        # The balance is deliberate: a stiffer penalty pins the hand in its
+        # authored place with the fingers laid over the front of the handle.
+        total=gap/palmar_count+60*inside/count
+        degrees=[math.degrees(v) for v in values[4:]]
+        for f in range(4):
+            mcp,pip,dip=degrees[3*f:3*f+3]
+            total+=.004*(dip-.6*pip)**2
+            if f:
+                total+=.004*(mcp-degrees[3*f-3])**2
+        total+=sum(v*v for v in values[:3])/.025**2
+        return total
+    steps=[.004]*3+[math.radians(3)]+[math.radians(12)]*len(joints)
+    best=cost(state)
+    first=best
+    rounds=0
+    while steps[-1]>math.radians(.7) and rounds<60:
+        rounds+=1
+        improved=False
+        for i in range(len(state)):
+            for direction in (1,-1):
+                trial=list(state)
+                trial[i]=min(max(state[i]+direction*steps[i],bounds[i][0]),bounds[i][1])
+                if trial[i]==state[i]:
+                    continue
+                value=cost(trial)
+                if value<best-1e-6:
+                    state,best,improved=trial,value,True
+                    break
+        if not improved:
+            steps=[v*.5 for v in steps]
+    pose_hand(state)
+    points=list(glove_points())
+    depths=[depth_mm(q) for q,_ in points]
+    palmar=[d for d,(_,is_palmar) in zip(depths,points) if is_palmar]
+    report={'handShiftMm':[round(v*1000,1) for v in state[:3]],'aroundHandleDegrees':round(math.degrees(state[3]),1),
+            'fingerDegrees':{name[7:-2]:round(math.degrees(v),1) for name,v in zip(joints,state[4:])},
+            'cost':[round(first,2),round(best,2)],'rounds':rounds,
+            'palmSidePointsWithin3mm':round(sum(abs(d)<3 for d in palmar)/len(palmar),3),
+            'deepestPenetrationMm':round(-min(depths),2),
+            'handleAxis':[round(v,3) for v in handle_axis],'handleCentre':[round(v,4) for v in handle_centre]}
+    solved=hand.matrix_world.copy()
+    # Both hands share the solved pose; the mirrored rig uses the same bone bases.
+    for name in joints:
+        for target in (right,left):
+            grips[target.name][name]=hand.pose.bones[name].matrix_basis.copy()
+            target.pose.bones[name].matrix_basis=grips[target.name][name]
+    left.matrix_world=mirror @ solved @ origin.inverted() @ mirror @ left.matrix_world
+    bpy.context.view_layer.update()
+    for target in (right,left):
+        neutral[target.name]=target.matrix_world.copy()
+    return report
+
+# Artemis and X29+ have their own driver and are fitted to their handles.
+# The shared GSI driver keeps the generic grip because its five wheels differ.
+# On the Artura the fitted hand bends the wrist past the 45 degree limit that
+# is asserted for every steering pose below, so it keeps its authored grip.
+grip_report=wrap_grips(source.parent/'wheels'/f'{model}.agm') if compact_grip else None
+print('COOK_GRIP',json.dumps(grip_report))
+
 seam_spacing=.036
 seam_stations=tuple(seam_spacing*i for i in range(-5,6))
 elbow_ring_position=.5375

@@ -79,6 +79,13 @@ to the short cuff transition; fabric folds remain in the texture rather than
 adding large waves to the arm's outline. This correction applies to every
 built-in driver's sleeve asset.
 
+On Artemis and X29+ the grip is fitted to the wheel's own handle while the
+asset is cooked: the hand is shifted onto the handle and each finger joint flexes
+until the palm side of the glove rests on the wheel, so the fingers pass behind
+the grip. It is a surface fit, not a physical grasp: finger roots still sink a
+few millimetres into the handle, and behind the wheel the fingers can cross the
+paddles. Artura and the shared GSI driver keep the authored half-open grip.
+
 The forearm sleeve keeps a muscle belly below the elbow and fills the glove
 cuff. With **Torso** off, the sleeves fade out towards the shoulder joint and
 their insides are never drawn; with the torso shown they stay solid.

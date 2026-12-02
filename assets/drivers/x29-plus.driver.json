@@ -1,7 +1,7 @@
 {
   "file": "x29-plus.agd",
   "bytes": 24882160,
-  "sha256": "6929dd6b449f0d39db23fa456619b1b3c97059cb15c1e04b0a75fb93cd4d6266",
+  "sha256": "d01b6b660ea7d9c5a2272b24c0bd6761bae7248bc3d2aecedc0b90fe3e11a082",
   "format": 6,
   "vertices": 81354,
   "triangles": 101093,
@@ -44,10 +44,10 @@
     }
   ],
   "maxReachExcessMm": 0,
-  "maxWristFlexDegrees": 44.0488530140852,
-  "maxWristSideBendDegrees": 38.025497407988524,
-  "maxWristSagittalBendDegrees": 41.095080877821445,
-  "maxNeighbourElbowStepMm": 48.400853951966056,
+  "maxWristFlexDegrees": 44.90907435891329,
+  "maxWristSideBendDegrees": 43.13148850071493,
+  "maxWristSagittalBendDegrees": 43.39882328137536,
+  "maxNeighbourElbowStepMm": 52.550057486935025,
   "palmAnchorRootRollLimitDegrees": 36,
   "freeHandPalmRollLimitDegrees": 36,
   "upperArmLengthsMeters": [
@@ -58,5 +58,5 @@
     0.24200000734910482,
     0.24200000734910482
   ],
-  "maxElbowHingeAxisErrorDegrees": 2.1933841457592896e-05
+  "maxElbowHingeAxisErrorDegrees": 1.9487744818814255e-05
 }
