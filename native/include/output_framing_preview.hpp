@@ -1,5 +1,6 @@
 #pragma once
 #include "settings.hpp"
+#include "output_snapshot.hpp"
 #include <algorithm>
 #include <cmath>
 #include <locale>
@@ -12,12 +13,18 @@ class OutputFramingPreview {
     struct OutputRequest { RECT display{}, clone{}; };
   private:
     std::optional<OutputRequest> outputRequest_;
+    std::string snapshotRequest_;
     HANDLE pipe_{};
     std::string line_;
     double values_[6]{};
     uint64_t refreshed_{};
     bool active_{}, discarding_{};
     bool command(uint64_t now) {
+        if (line_.rfind("snapshot ", 0) == 0) {
+            auto id = line_.substr(9);
+            if (snapshotId(id) && snapshotRequest_.empty()) snapshotRequest_ = id;
+            return false;
+        }
         if (line_ == "R") { active_ = false; return true; }
         if (line_.rfind("output ", 0) == 0) {
             std::istringstream command(line_.substr(7));
@@ -55,6 +62,7 @@ class OutputFramingPreview {
         return false;
     }
   public:
+    std::string takeSnapshotRequest() { auto id = std::move(snapshotRequest_); snapshotRequest_.clear(); return id; }
     std::optional<OutputRequest> takeOutputRequest() {
         auto result = outputRequest_; outputRequest_.reset(); return result;
     }

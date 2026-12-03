@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
   });
   try {
     const page = await app.firstWindow();
-    const crop = page.getByRole('spinbutton', {name: 'Left', exact: true});
+    const crop = page.getByRole('spinbutton', {name: 'Left value', exact: true});
     await crop.waitFor({timeout: 20000});
     const original = await crop.inputValue();
     const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
@@ -28,6 +28,7 @@ const assert = require('node:assert/strict');
       };
     });
     await crop.fill(String(Number(original) + 1));
+    await crop.press('Tab');
     await page.getByRole('button', {name: 'Save profile', exact: true}).waitFor();
     const question = await app.evaluate(({BrowserWindow}) => new Promise(resolve => {
       const win = BrowserWindow.getAllWindows()[0];

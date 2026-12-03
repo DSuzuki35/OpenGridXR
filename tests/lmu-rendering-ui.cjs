@@ -110,7 +110,7 @@ const fs=require('node:fs/promises');const path=require('node:path');const os=re
   await page.getByRole('button',{name:'Save profile',exact:true}).click();await page.getByRole('button',{name:'Profile saved',exact:true}).waitFor();
   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'View & crop',exact:true}).click();
   assert.equal(await page.getByRole('switch',{name:'Disable crop',exact:true}).getAttribute('aria-checked'),'true');
-  assert.equal(await page.getByRole('spinbutton',{name:'Top',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('spinbutton',{name:'Top value',exact:true}).isDisabled(),true);
   saved=(await page.evaluate(()=>window.openGrid.load())).document.profiles[1];assert.equal(saved.view.disableCrop,true);assert.equal(saved.view.crop.top,8);assert.equal(saved.view.crop.bottom,21);assert.equal(saved.mask.enabled,false);
   assert.match(await fs.readFile(path.join(dir,'runtime','OpenGridXR.ini'),'utf8'),/LmuCpuCacheAffinity=0/);
   await page.reload();

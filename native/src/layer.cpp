@@ -545,6 +545,20 @@ void publish_owned(Session &s, const XrFrameEndInfo *end, const XrCompositionLay
     f->reference = reinterpret_cast<uint64_t>(p->space);
     f->displayTime = end->displayTime;
     f->captureEye = eye;
+    std::fill(std::begin(f->crop),std::end(f->crop),0.f);
+    // Measure the rays that actually reached this capture. The desktop's saved
+    // crop may already describe a future session and is not evidence here.
+    if(eye<2 && (s.instance->lmuQuad || s.haveFov)) {
+        const auto full=s.instance->lmuQuad ? projection(s.lmuFrame.fullOuterFov[eye]) : s.originalFov[eye];
+        const auto captured=projection(v.fov);
+        const auto width=full.right-full.left,height=full.up-full.down;
+        if(width>0 && height>0) {
+            const double edges[]{(captured.left-full.left)/width,(full.right-captured.right)/width,
+                                 (full.up-captured.up)/height,(captured.down-full.down)/height};
+            for(unsigned edge=0;edge<4;++edge)
+                if(std::isfinite(edges[edge]))f->crop[edge]=float(std::clamp(edges[edge]*100.,0.,40.));
+        }
+    }
     f->color = c.snapshotColor;
     // Sample the last accepted headset submission. A toggle applied downstream
     // of this stereo capture becomes visible on the next captured frame.

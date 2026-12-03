@@ -7,6 +7,8 @@ const { createHash } = require("node:crypto");
 const run = promisify(execFile);
 const { atomicWrite } = require("./store.cjs");
 const { createOutputFraming } = require('./output-framing.cjs');
+const { createCropCapture } = require('./crop-capture.cjs');
+const { randomUUID } = require('node:crypto');
 const { createLmuRendering, bundledManifest, qvfrDirectory, qvfrLibrary, qvfrRuntimeLibrary } = require('./lmu-rendering.cjs');
 const { toRuntimeIni, toEnhancementsConfig, selectedForGame } = require("./runtime-config.cjs");
 const REG = "HKCU\\SOFTWARE\\Khronos\\OpenXR\\1\\ApiLayers\\Implicit";
@@ -174,6 +176,12 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
   let output = null;
   let outputProfile = null;
   let outputFraming = null;
+  const cropCapture = createCropCapture({
+    directory: path.join(dataDir, 'cache', 'crop-preview', randomUUID()),
+    executable: path.join(runtimeDir, 'OpenGridXR-Output.exe'),
+    configPath: path.join(runtimeDir, 'OpenGridXR.ini'),
+    getOutput: game => outputProfile?.game === game ? output : null,
+  });
   // Reuse one LMU service so saves do not repeat registry/Steam discovery.
   const lmu = () => lmuRendering ||= createLmuRendering({dataDir,runtimeDir,sourceDir});
   // Ordinary save checks reuse hashes when file metadata is unchanged.
@@ -418,6 +426,7 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
     profile = transformDocument(doc).profiles.find(p => p.id === profile.id);
     const args = outputArgs(profile, displays);
     await writeConfig(doc);
+    await fs.mkdir(cropCapture.directory, {recursive:true});
     output = spawn(
       path.join(runtimeDir, "OpenGridXR-Output.exe"),
       [
@@ -426,6 +435,7 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
         "--game",
         profile.game,
         "--framing-stdin",
+        "--snapshot-dir", cropCapture.directory,
         ...args,
       ],
       { cwd: runtimeDir, windowsHide: false, stdio: ['pipe', 'ignore', 'ignore'] },
@@ -446,6 +456,7 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
     };
   }
   function closeOutput() {
+    cropCapture.close();
     outputFraming?.close();
     outputFraming = null;
     if (output && output.exitCode === null) output.kill();
@@ -475,8 +486,15 @@ function createRuntime({ sourceDir, runtimeDir, dataDir = path.join(process.env.
     return outputFraming?.preview(request, selectedProfileId) || false;
   }
   function resetOutputFraming() { outputFraming?.reset(); }
+  async function captureCropPreview(game) {
+    if (testMode) throw new Error('Eye capture requires a running OpenXR sim outside test mode.');
+    const native = await status({cached:true});
+    if (!native.registered) throw new Error('Install the OpenXR connection in Setup before capturing an eye image.');
+    if (native.updateRequired) throw new Error('Update the OpenXR connection in Setup with the sims closed, then restart the sim before capturing.');
+    return cropCapture.capture(game);
+  }
   return { status, sessionsStatus, lmuDiagnosticsStatus, install, remove, writeConfig, launch, closeOutput, ensureGamesClosed,
-    previewOutputFraming, resetOutputFraming, applyOutput };
+    previewOutputFraming, resetOutputFraming, applyOutput, captureCropPreview };
 }
 module.exports = {
   createRuntime,

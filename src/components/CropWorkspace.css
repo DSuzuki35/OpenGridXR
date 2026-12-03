@@ -1,0 +1,8 @@
+.crop-workspace { display: grid; gap: 12px; min-width: 0; }
+.crop-preview-toolbar, .crop-preview-sources { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.crop-preview-toolbar h2 { margin: 0 0 5px; font-size: 15px; }
+.crop-preview-toolbar p, .crop-preview-help, .crop-capture-details { margin: 0; color: var(--text-muted, #aaa5b7); font-size: 12px; line-height: 1.6; }
+.crop-capture-details { font-variant-numeric: tabular-nums; }
+.crop-workspace .contour-editor { width: min(100%, calc(62vh * var(--crop-aspect))); margin-inline: auto; background: #15151c; }
+.crop-workspace .note { margin: 0; }
+.crop-fine-controls { display: grid; gap: 18px; }

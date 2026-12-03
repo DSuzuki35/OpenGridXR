@@ -96,6 +96,13 @@ int main() {
             require(WriteFile(writer, line.data(), DWORD(line.size()), &written, nullptr) &&
                     written == line.size(), "preview command written");
         };
+        send("snapshot 42\n");
+        preview.poll(1);
+        require(preview.takeSnapshotRequest() == "42", "snapshot request reaches output once");
+        require(preview.takeSnapshotRequest().empty(), "snapshot request consumed once");
+        send("snapshot 0\nsnapshot -1\nsnapshot ../3\nsnapshot 9007199254740992\nsnapshot 12 extra\n");
+        preview.poll(2);
+        require(preview.takeSnapshotRequest().empty(), "untrusted snapshot ids rejected");
         send("output -2560 0 2560 1440 0 0 1920 1080\n");
         require(preview.poll(10), "explicit output apply requests saved settings");
         const auto outputRequest = preview.takeOutputRequest();
@@ -115,6 +122,11 @@ int main() {
                 "unsaved stdin framing applies immediately without file changes");
         require(livePreview.eye == 1 && livePreview.crop.left == 1,
                 "preview cannot alter capture geometry");
+        send("snapshot 43\n");
+        require(!preview.poll(1050), "snapshot does not reset active framing");
+        preview.apply(savedPreview, livePreview);
+        require(preview.takeSnapshotRequest()=="43" && livePreview.reserve.left==13 && livePreview.offsetX==31,
+                "snapshot command preserves unsaved framing");
         send("F 30 30 30 30 -100 100\nF 5 6 7 8 9 10\n");
         preview.poll(1100); preview.apply(savedPreview, livePreview);
         require(livePreview.reserve.left == 5 && livePreview.reserve.right == 6 && livePreview.offsetY == 10,

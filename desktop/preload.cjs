@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld(
     exportProfile: (profile) => invoke("exportProfile", profile),
     restoreBackup: (id, revision) => invoke("restoreBackup", id, revision),
     runtimeStatus: () => invoke("runtimeStatus"),
+    captureCropPreview: request => invoke('captureCropPreview', request),
     streamVisorStatus: game => invoke('streamVisorStatus', game),
     benchmarkStatus: () => invoke('benchmarkStatus'),
     benchmarkStart: options => invoke('benchmarkStart',options),

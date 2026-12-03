@@ -12,9 +12,15 @@ A Windows OpenXR toolkit for **iRacing** and **Le Mans Ultimate**. Place a wheel
 
 If you run into an issue, feel free to clone or fork the repository, open it with your favorite AI coding tool, and ask it to investigate and fix the problem. Review and test the changes, then submit a pull request with a short explanation and your test results. See [Contributing](CONTRIBUTING.md) for build instructions. A reply or merge is not guaranteed.
 
-## Version 1.3.3
+## Version 1.4.0
 
-Version 1.3.3 includes:
+Capture an **OpenXR eye screenshot** in **View & crop**, then adjust **left, right, top and bottom independently** in 0.1% steps. The still-image guide updates immediately and adds no ongoing screenshot work while you drive. [Crop guide →](docs/cropping.md)
+
+![Crop guide with four independent edge controls; reference illustration shown](docs/images/screenshots/crop-guide.png)
+
+For a complete eye reference, capture with crop disabled in the running sim. Already-cropped images show the missing areas explicitly. **Update the runtime layer with the sims closed after installing 1.4.0.**
+
+Recent improvements also include:
 
 - **Monitor and stream fixes:** saved Spatial Overlay monitors reconnect after restart; Clean Output opens on the primary monitor if its saved destination is missing. Fixed wheel-stream flicker during dashboard updates.
 - **Sharper Artemis and X29+:** finer geometry and compressed textures with offline mipmaps reduce texture memory while preserving more surface detail. Wheel-only render resolution adapts to the submitted headset views; driver views remain at 4096 pixels per eye.

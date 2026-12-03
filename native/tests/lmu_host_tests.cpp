@@ -164,6 +164,8 @@ int main(){try{
     require((pixel(session.device.Get(),session.context.Get(),session.sharedTexture.Get(),2,2)&0xffffff)==255,"clean output preserves outer outside focus");
     session.sharedKey->ReleaseSync(0);
     require(std::abs(published.fov[2]-.84f)<1e-5&&std::abs(published.fov[3]+.58f)<1e-5,"cropped outer texture published with cropped FOV");
+    require(std::abs(published.crop[2]-8)<.001&&std::abs(published.crop[3]-21)<.001&&published.crop[0]==0&&published.crop[1]==0,
+            "LMU screenshot bounds come from the captured frame's full and cropped rays");
     instance.game="lmu";instance.lmuProvider="native";
     const auto statusDirectory=std::filesystem::temp_directory_path()/(L"opengrid-lmu-status-"+std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(statusDirectory);SetEnvironmentVariableW(L"OPENGRIDXR_STATUS_DIR",statusDirectory.c_str());

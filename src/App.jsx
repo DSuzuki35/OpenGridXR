@@ -48,10 +48,10 @@ import {
   Panel,
   Range,
   Segmented,
-  Stepper,
   Toggle,
 } from "./components/Controls.jsx";
-import CropPreview, { TrackArt } from "./components/ContourEditor.jsx";
+import { TrackArt } from "./components/ContourEditor.jsx";
+import CropWorkspace from './components/CropWorkspace.jsx';
 const QuadViewPage = lazy(() => import('./components/QuadViewPage.jsx'));
 const LayersPage = lazy(() => import('./components/LayersPage.jsx'));
 const TelemetryPanel = lazy(() => import("./components/TelemetryPanel.jsx"));
@@ -739,7 +739,7 @@ export default function App() {
               <>
                 <div className="view-layout">
                   <div className="view-main">
-                    <CropPreview profile={viewProfile} />
+                    <CropWorkspace key={`${profile.id}:${profile.game}`} profile={viewProfile} />
                     <div className="estimate-strip">
                       <div>
                         <span className="metric-label">
@@ -804,14 +804,17 @@ export default function App() {
                           ? "Frame the stream. Keep the headset view intact."
                           : "Trim the edges. Keep your focus."}
                       </p>
-                      <fieldset disabled={profile.view.disableCrop===true} style={{border:0,padding:0,margin:0}}><div className="crop-fields">
+                      <fieldset disabled={profile.view.disableCrop===true} style={{border:0,padding:0,margin:0}}><div className="crop-fine-controls">
                         {["left", "right", "top", "bottom"].map((edge) => (
-                          <Stepper
+                          <Range
                             key={edge}
                             label={edge[0].toUpperCase() + edge.slice(1)}
                             value={profile.view.crop[edge]}
-                            onChange={(value) => changeCrop(edge, value)}
-                            max={Math.min(
+                            onChange={(value) => changeCrop(edge, Math.round(value * 10) / 10)}
+                            min={0}
+                            max={40}
+                            step={0.1}
+                            allowedMax={Math.min(
                               40,
                               70 -
                                 profile.view.crop[

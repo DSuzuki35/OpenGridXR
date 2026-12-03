@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { effectiveCrop } from "../model.mjs";
+import { cropPreviewGeometry } from './crop-preview-geometry.mjs';
 
 export function TrackArt({ id = "track" }) {
   return (
@@ -136,12 +137,14 @@ export function TrackArt({ id = "track" }) {
   );
 }
 
-export default function CropPreview({profile}) {
+export default function CropPreview({profile, snapshot = null}) {
   const id = useId().replace(/:/g, "");
   const crop = effectiveCrop(profile);
-  const x = crop.left * 8, y = crop.top * 4.5;
-  const width = 800 - x - crop.right * 8;
-  const height = 450 - y - crop.bottom * 4.5;
+  const geometry = cropPreviewGeometry(snapshot);
+  const fullWidth = geometry.width, fullHeight = geometry.height;
+  const x = crop.left * fullWidth / 100, y = crop.top * fullHeight / 100;
+  const width = fullWidth - x - crop.right * fullWidth / 100;
+  const height = fullHeight - y - crop.bottom * fullHeight / 100;
   const cropped = Object.values(crop).some(value => value > 0);
   const edges = [
     crop.left > 0 ? `M${x} ${y}v${height}` : '',
@@ -149,9 +152,14 @@ export default function CropPreview({profile}) {
     crop.top > 0 ? `M${x} ${y}h${width}` : '',
     crop.bottom > 0 ? `M${x} ${y + height}h${width}` : '',
   ].join(' ');
-  return <div className="contour-editor" style={{position:'relative',borderRadius:12,overflow:'hidden'}}><svg viewBox="0 0 800 450" role="img" aria-label="Rectangular crop preview" style={{width:'100%',display:'block'}}>
-    <TrackArt id={id}/>
-    <path d={`M0 0H800V450H0Z M${x} ${y}v${height}h${width}V${y}Z`} fill="black" fillOpacity=".65" fillRule="evenodd"/>
+  return <div className="contour-editor" style={{position:'relative',borderRadius:12,overflow:'hidden','--crop-aspect':fullWidth / fullHeight}}><svg viewBox={`0 0 ${fullWidth} ${fullHeight}`} role="img" aria-label="Rectangular crop preview" style={{width:'100%',display:'block'}}>
+    <title>{snapshot ? 'Eye screenshot with current crop boundaries' : 'Reference illustration with current crop boundaries'}</title>
+    {snapshot ? <>
+      <defs><pattern id={`${id}-missing`} width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="scale(3)"><rect width="20" height="20" fill="#20232d"/><path d="M-5 5L5-5M0 20L20 0M15 25L25 15" stroke="#45414f" strokeWidth="2"/></pattern></defs>
+      <rect width={fullWidth} height={fullHeight} fill={`url(#${id}-missing)`}/>
+      <image data-testid="crop-screenshot" href={snapshot.dataUrl} {...geometry.image} preserveAspectRatio="xMidYMid meet"/>
+    </> : <TrackArt id={id}/>}
+    <path data-testid="crop-cut-area" d={`M0 0H${fullWidth}V${fullHeight}H0Z M${x} ${y}v${height}h${width}V${y}Z`} fill="black" fillOpacity=".65" fillRule="evenodd"/>
     {cropped && <path d={edges} fill="none" stroke="#b59af7" strokeWidth="2" vectorEffect="non-scaling-stroke"/>}
   </svg><div aria-hidden="true" style={{position:'absolute',inset:0,borderRadius:'inherit',boxShadow:`inset 0 0 0 1px ${cropped ? 'var(--border, #393140)' : '#b59af7'}`,pointerEvents:'none'}}/></div>;
 }

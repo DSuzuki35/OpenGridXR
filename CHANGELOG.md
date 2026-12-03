@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- **OpenXR crop guide:** capture a still image of the selected eye directly in View & crop. The guide uses the eye image before Clean Output framing, stabilization and stream overlays, with the original aspect ratio preserved.
+- **Independent crop edges:** left, right, top and bottom have sliders and editable values in 0.1% steps. The screenshot guide updates immediately; save and restart the sim to apply render changes.
+- Already-cropped eye captures show hatched missing areas instead of stretching the remaining image. For a full-eye reference, capture with crop disabled in the running session.
+- Capture runs only on request, reuses an open Clean Output when possible, and otherwise uses a short-lived hidden helper. Screenshots are temporary and are not embedded in profiles.
+
+Close the sims and update the OpenXR connection in Setup after installing, then restart the sim. The eye-capture protocol changed in this version. [Crop setup](docs/cropping.md)
+
 ## 1.3.3
 
 - Saved Spatial Overlay monitors reconnect after restarting OpenGrid or reconnecting the display. Resolution/DPI changes refresh capture and pointer bounds. A missing Clean Output destination opens on the primary monitor without replacing the saved choice; monitor-clone sources never fall back to another display.

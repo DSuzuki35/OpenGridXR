@@ -8,6 +8,7 @@
 #include "output_window.hpp"
 #include "output_crop.hpp"
 #include "output_settings.hpp"
+#include "output_snapshot.hpp"
 #include "../telemetry/windows_memory.hpp"
 #include "stabilization.hpp"
 #include "stream_overlay_renderer.hpp"
@@ -441,6 +442,63 @@ class Renderer {
         return true;
     }
 };
+// The standalone path has no HWND, swap chain, overlay host, or settings writes.
+// It owns capture only for the lifetime of this bounded request.
+int runSnapshot(const og::Config& config, const std::string& game,
+                const std::filesystem::path& directory, const std::string& id, uint64_t timeout=4500) {
+    og::Channel channel;
+    const auto started=GetTickCount64();
+    const auto fail=[&](const char* text) {og::snapshotError(directory,id,text);return 5;};
+    if(!channel.open(game,0)&&!channel.pending())return fail("Could not connect to OpenXR capture.");
+    Renderer renderer;
+    int result=5;
+    bool finished=false;
+    while(!finished && GetTickCount64()-started<timeout) {
+        const auto now=GetTickCount64();
+        bool consumed=false,busy=false,needDevice=false;
+        LUID adapter{};
+        if(channel.ready(now)&&channel.lock()) {
+            auto* frame=channel.data();
+            busy=frame->consumer && frame->consumer!=GetCurrentProcessId() && now-frame->consumerBeat<=3000;
+            if(!busy) {
+                frame->consumer=GetCurrentProcessId();frame->consumerBeat=now;
+                frame->eye=config.eye;frame->fps=config.fps;
+                if(frame->ready) {
+                    adapter=frame->adapter;
+                    needDevice=!renderer.device||std::memcmp(&renderer.adapter,&adapter,sizeof(adapter));
+                    if(!needDevice)consumed=renderer.consume(*frame);
+                }
+            }
+            channel.unlock();
+        }
+        if(busy){result=fail("Another Clean Output owns capture. Request the screenshot from that output.");finished=true;}
+        else if(needDevice) {
+            renderer=Renderer{};
+            ComPtr<IDXGIFactory1> factory;ComPtr<IDXGIAdapter1> chosen;
+            if(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))for(UINT index=0;;++index) {
+                ComPtr<IDXGIAdapter1> candidate;if(factory->EnumAdapters1(index,&candidate)==DXGI_ERROR_NOT_FOUND)break;
+                DXGI_ADAPTER_DESC1 desc{};if(candidate&&SUCCEEDED(candidate->GetDesc1(&desc))&&
+                    !std::memcmp(&desc.AdapterLuid,&adapter,sizeof(adapter))){chosen=candidate;break;}
+            }
+            if(!chosen||FAILED(D3D11CreateDevice(chosen.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                nullptr,0,D3D11_SDK_VERSION,&renderer.device,nullptr,&renderer.context))) {
+                result=fail("Could not open the game's graphics adapter.");finished=true;
+            } else renderer.adapter=adapter;
+        } else if(consumed && renderer.frame.published>started && renderer.frame.captureEye<2) {
+            result=og::writeSnapshot(renderer.device.Get(),renderer.context.Get(),renderer.local.Get(),renderer.frame,directory,id,game)?0:5;
+            finished=true;
+        }
+        if(!finished)Sleep(2);
+    }
+    if(!finished)result=fail("No fresh OpenXR eye frame. Enter the game in VR and try again.");
+    // Bounded wait is only in this helper; the producer always uses a zero wait.
+    if(channel.lock(100)) {
+        auto* frame=channel.data();
+        if(frame->consumer==GetCurrentProcessId()){frame->consumer=0;frame->consumerBeat=0;}
+        channel.unlock();
+    }
+    return result;
+}
 Renderer *active{};
 bool fullscreen{};
 bool borderless{};
@@ -652,6 +710,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     GetModuleFileNameW(nullptr, module, 32768);
     std::wstring path = (std::filesystem::path(module).parent_path() / L"OpenGridXR.ini").wstring();
     bool selftest = false, startFullscreen = false, framingStdin = false;
+    std::filesystem::path snapshotDirectory;
+    std::string snapshotId;
     std::wstring startupMode;
     auto idleOutput=og::OutputActivity::Wait,outsideOutput=og::OutputActivity::Wait;
     bool cockpitOnly=false;
@@ -659,6 +719,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         std::wstring arg = argv[i];
         if (arg == L"--config" && i + 1 < argc)
             path = argv[++i];
+        else if (arg == L"--snapshot-dir" && i + 1 < argc)
+            snapshotDirectory = argv[++i];
+        else if (arg == L"--snapshot" && i + 1 < argc) {
+            const std::wstring id = argv[++i];
+            for(auto digit:id){if(digit<L'0'||digit>L'9'){LocalFree(argv);return 2;}snapshotId+=char(digit);}
+            if(!og::snapshotId(snapshotId)){LocalFree(argv);return 2;}
+        }
         else if (arg == L"--game" && i + 1 < argc) {
             std::wstring g = argv[++i];
             game = g == L"iracing" ? "iracing" : g == L"lmu" ? "lmu" : "";
@@ -697,11 +764,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (game != "iracing" && game != "lmu")
         return 2;
     auto config = og::read_config(path, game);
+    if(!snapshotDirectory.empty()) {
+        std::error_code error;
+        if(!snapshotDirectory.is_absolute()||!std::filesystem::is_directory(snapshotDirectory,error))return 2;
+    }
+    if(!snapshotId.empty()) {
+        if(snapshotDirectory.empty())return 2;
+        return runSnapshot(config,game,snapshotDirectory,snapshotId);
+    }
     if (startupMode.empty()) startupMode = startFullscreen ? L"fullscreen" : config.outputWindowMode;
     if (startupMode.empty()) startupMode = L"windowed";
     auto savedConfig = config;
     og::OutputFramingReload framingReload(path, game);
-    og::OutputFramingPreview framingPreview(framingStdin ? GetStdHandle(STD_INPUT_HANDLE) : nullptr);
+    og::OutputFramingPreview framingPreview(framingStdin || !snapshotDirectory.empty() ? GetStdHandle(STD_INPUT_HANDLE) : nullptr);
     WNDCLASSW wc{};
     wc.lpfnWndProc = wndproc;
     wc.hInstance = instance;
@@ -734,6 +809,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     uint64_t nextClonePaint{}, lastSourceBeat{};
     uint64_t outsideSince{};
     int result = 0;
+    std::string pendingSnapshot;
+    uint64_t snapshotStarted{};
     while (true) {
         MSG msg{};
         bool quit = false;
@@ -751,6 +828,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         // Explicit apply and live framing remain responsive while paused, without
         // reclaiming the game's on-demand capture channel.
         const bool restoreSavedFraming = framingPreview.poll(now);
+        if(const auto id=framingPreview.takeSnapshotRequest();!id.empty()&&!snapshotDirectory.empty()) {
+            if(pendingSnapshot.empty()){pendingSnapshot=id;snapshotStarted=now;}
+            else og::snapshotError(snapshotDirectory,id,"Another screenshot request is still in progress.");
+        }
+        if(!pendingSnapshot.empty()&&now-snapshotStarted>=4500) {
+            og::snapshotError(snapshotDirectory,pendingSnapshot,"No fresh OpenXR eye frame. Enter the game in VR and try again.");
+            pendingSnapshot.clear();
+        }
         if (const auto request = framingPreview.takeOutputRequest()) {
             const auto saved = og::read_config(path, game);
             og::applyOutputSettings(saved, config);
@@ -778,7 +863,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         framingReload.poll(savedConfig, now, restoreSavedFraming);
         framingPreview.apply(savedConfig, config);
-        if (paused && !cockpitOnly && idleOutput==og::OutputActivity::Wait) {
+        if (pendingSnapshot.empty() && paused && !cockpitOnly && idleOutput==og::OutputActivity::Wait) {
             // Leave the last composed canvas on screen. Releasing this viewer
             // stops on-demand eye copies and lets another consumer attach.
             renderer.overlays.suspend();
@@ -797,7 +882,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         // Disk checks belong to this output process, outside the game channel
         // lock. Keep session geometry and the renderer's pose reference intact.
         const bool driving=cockpitOnly && playerActivity.read(telemetryGame,now);
-        const bool requestFrames=!cockpitOnly || driving;
+        const bool regularFrames=(!cockpitOnly || driving) && !(paused && !cockpitOnly && idleOutput==og::OutputActivity::Wait);
+        const bool snapshotOnly=!pendingSnapshot.empty() && (!regularFrames || paused || currentOutput!=og::OutputActivity::Scene);
+        const bool requestFrames=regularFrames || !pendingSnapshot.empty();
         bool newFrame = false;
         if (channel.ready(now) && channel.lock()) {
             auto *f = channel.data();
@@ -821,21 +908,39 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                                       L"and output use the same adapter.";
                     }
                     if (renderer.consume(*f)) {
-                        lastFrame = now;
+                        if(!snapshotOnly)lastFrame = now;
                         newFrame = true;
                     }
                 }
             } else {
                 ownsChannel = false;
                 waiting = L"Another OpenGrid XR output window owns this game channel.";
+                if(!pendingSnapshot.empty()) {
+                    // Report outside the shared lock, just like image readback.
+                    snapshotStarted=0;
+                }
             }
             channel.unlock();
+        }
+        if(!pendingSnapshot.empty()&&!snapshotStarted) {
+            og::snapshotError(snapshotDirectory,pendingSnapshot,"Another Clean Output owns capture. Request the screenshot from that output.");
+            pendingSnapshot.clear();
+        } else if(!pendingSnapshot.empty()&&newFrame&&renderer.frame.published>snapshotStarted&&renderer.frame.captureEye<2) {
+            // Only raw local eye pixels enter this path. GPU readback and PNG
+            // encoding never hold the producer's shared channel mutex.
+            og::writeSnapshot(renderer.device.Get(),renderer.context.Get(),renderer.local.Get(),renderer.frame,
+                              snapshotDirectory,pendingSnapshot,game);
+            pendingSnapshot.clear();
+        }
+        if(!regularFrames&&pendingSnapshot.empty()&&ownsChannel&&channel.lock()) {
+            auto* frame=channel.data();if(frame->consumer==GetCurrentProcessId()){frame->consumer=0;frame->consumerBeat=0;}
+            ownsChannel=false;channel.unlock();
         }
         bool live = lastFrame && now - lastFrame < 3000;
         if(!requestFrames){lastFrame=0;live=lastSourceBeat && now-lastSourceBeat<3000;}
         if(live && cockpitOnly && !driving){ if(!outsideSince)outsideSince=now; }
         else outsideSince=0;
-        const auto mode=og::chooseOutput(live,idleOutput,cockpitOnly,driving,outsideOutput,now-start,
+        const auto mode=snapshotOnly ? currentOutput : og::chooseOutput(live,idleOutput,cockpitOnly,driving,outsideOutput,now-start,
                                          outsideSince ? now-outsideSince : 0);
         // The last canvas remains presentable without pinning overlay textures
         // or asking the game to copy wheels while another output mode is shown.
@@ -854,16 +959,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         // arrival. Keep preview edits and overlays responsive when capture stalls.
         const auto fps = std::max(30u, config.fps);
         const bool stalled = now - lastFrame >= (2000u + fps - 1) / fps;
-        if (mode==og::OutputActivity::Scene && !paused && (newFrame || (stalled && drawCadence.due(drawTime)))) {
+        if (!snapshotOnly && mode==og::OutputActivity::Scene && !paused && (newFrame || (stalled && drawCadence.due(drawTime)))) {
             if (renderer.render(window, config))
                 renderer.swap->Present(0, 0);
             drawCadence.next = drawTime + 1.0 / fps;
         }
-        if (wasLive && !live) {
+        if (!snapshotOnly && wasLive && !live) {
             renderer = Renderer{};
             InvalidateRect(window, nullptr, TRUE);
         }
-        wasLive = live;
+        if(!snapshotOnly)wasLive = live;
         if (selftest && now - start > 250 && (!channel.pending() || now - start >= 3000)) {
             result = channel.data() ? 0 : 5;
             break;
@@ -878,6 +983,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                                         QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 && wake)
             lastNotification = GetTickCount64();
     }
+    if(!pendingSnapshot.empty())og::snapshotError(snapshotDirectory,pendingSnapshot,"Clean Output closed before the screenshot completed.");
     if (channel.lock()) {
         auto *f = channel.data();
         if (f->consumer == GetCurrentProcessId()) {

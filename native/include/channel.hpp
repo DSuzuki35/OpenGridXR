@@ -7,7 +7,7 @@
 #include "image_processing.hpp"
 #include "channel_open_retry.hpp"
 namespace og {
-constexpr uint32_t frameMagic = 0x4f475852, frameVersion = 6;
+constexpr uint32_t frameMagic = 0x4f475852, frameVersion = 7;
 // Single-sample depth from the selected eye's subimage at this frame's display time.
 struct CapturedDepth {
     uint64_t texture{}, generation{};
@@ -32,6 +32,7 @@ struct SharedFrame {
     float position[3]{};
     int64_t displayTime{};
     uint32_t captureEye{};
+    float crop[4]{}; // Applied render crop percentages: left, right, top, bottom.
     uint64_t overlaySession{};
     uint32_t overlayConsumerPid{}, overlayProducerPid{};
     std::array<CapturedOverlay, 15> overlays;

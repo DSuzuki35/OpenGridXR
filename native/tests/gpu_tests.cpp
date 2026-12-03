@@ -5,12 +5,67 @@
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
+#include <thread>
 void require(bool ok, const char *message) {
     if (!ok)
         throw std::runtime_error(message);
 }
 int main(int argc,char** argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--snapshot-lifecycle") {
+            const auto directory=std::filesystem::temp_directory_path()/(L"og-snapshot-life-"+std::to_wstring(GetCurrentProcessId()));
+            std::filesystem::create_directory(directory);
+            const auto game="snapshot-fixture-"+std::to_string(GetCurrentProcessId());
+            og::Channel producer;require(producer.open(game),"isolated snapshot channel");
+            og::Config config;
+            require(producer.lock(),"fixture ownership lock");
+            producer.data()->consumer=GetCurrentProcessId()+100000;producer.data()->consumerBeat=GetTickCount64();
+            producer.unlock();
+            require(runSnapshot(config,game,directory,"1",50)!=0,"busy capture refused");
+            require(producer.lock(),"busy owner readback");
+            require(producer.data()->consumer==GetCurrentProcessId()+100000,"hidden capture never steals live ownership");
+            producer.data()->consumer=0;producer.data()->consumerBeat=0;producer.unlock();
+            require(runSnapshot(config,game,directory,"2",50)!=0,"no frame times out");
+            require(producer.lock(),"timeout owner readback");
+            require(producer.data()->consumer==0&&producer.data()->consumerBeat==0,"timeout releases temporary consumer");
+            producer.unlock();
+            for(auto id:{"1","2"}) {
+                std::ifstream input(directory/(std::string(id)+".json"));const std::string text{std::istreambuf_iterator<char>(input),{}};
+                require(text.find("\"error\"")!=std::string::npos&&!std::filesystem::exists(directory/(std::string(id)+".png")),"failure published promptly without image");
+            }
+            ComPtr<ID3D11Device> device;ComPtr<ID3D11DeviceContext> context;
+            require(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,
+                &device,nullptr,&context)),"snapshot lifecycle device");
+            ComPtr<IDXGIDevice> dxgi;ComPtr<IDXGIAdapter> adapter;
+            require(SUCCEEDED(device.As(&dxgi))&&SUCCEEDED(dxgi->GetAdapter(&adapter)),"snapshot adapter");
+            DXGI_ADAPTER_DESC adapterDesc{};adapter->GetDesc(&adapterDesc);
+            D3D11_TEXTURE2D_DESC desc{};desc.Width=32;desc.Height=16;desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+            desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;desc.MiscFlags=D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+            std::vector<uint32_t> pixels(32*16,0xff123456);D3D11_SUBRESOURCE_DATA data{pixels.data(),32*4,0};
+            ComPtr<ID3D11Texture2D> texture;ComPtr<IDXGIKeyedMutex> key;ComPtr<IDXGIResource> resource;HANDLE handle{};
+            require(SUCCEEDED(device->CreateTexture2D(&desc,&data,&texture))&&SUCCEEDED(texture.As(&key))&&SUCCEEDED(texture.As(&resource))&&
+                SUCCEEDED(resource->GetSharedHandle(&handle)),"snapshot shared eye");
+            require(key->AcquireSync(0,1000)==S_OK,"snapshot producer starts");context->Flush();key->ReleaseSync(1);
+            std::thread publish([&] {
+                Sleep(25);
+                if(producer.lock(1000)) {
+                    auto* frame=producer.data();frame->ready=1;frame->width=32;frame->height=16;frame->format=desc.Format;
+                    frame->texture=reinterpret_cast<uint64_t>(handle);frame->adapter=adapterDesc.AdapterLuid;
+                    frame->sequence=91;frame->session=25;frame->published=GetTickCount64();frame->captureEye=1;
+                    frame->crop[0]=4;frame->crop[1]=7;producer.unlock();
+                }
+            });
+            const auto success=runSnapshot(config,game,directory,"3",2000);publish.join();
+            require(success==0,"hidden helper consumes fresh actual runtime eye even if saved eye differs");
+            require(producer.lock(),"successful snapshot cleanup lock");
+            require(producer.data()->consumer==0&&producer.data()->consumerBeat==0&&producer.data()->ready==0,"successful snapshot releases capture and acknowledges frame");
+            producer.unlock();
+            std::ifstream captured(directory/"3.json");const std::string metadata{std::istreambuf_iterator<char>(captured),{}};captured.close();
+            require(metadata.find("\"eye\":\"right\"")!=std::string::npos&&metadata.find("\"sequence\":91")!=std::string::npos&&
+                std::filesystem::exists(directory/"3.png"),"hidden screenshot publishes actual eye metadata after PNG");
+            std::filesystem::remove_all(directory);
+            std::cout<<"Snapshot lifecycle passed\n";return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--output-window") {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             WNDCLASSW cls{}; cls.hInstance=GetModuleHandleW(nullptr); cls.lpfnWndProc=wndproc;

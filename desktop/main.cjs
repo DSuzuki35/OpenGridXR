@@ -562,6 +562,13 @@ else {
         };
       });
       handle("runtimeStatus", () => runtime.status());
+      handle('captureCropPreview', request => {
+        if (!request || typeof request !== 'object' || Array.isArray(request) ||
+            Object.keys(request).some(key => !['profileId', 'game'].includes(key)) ||
+            typeof request.profileId !== 'string' || request.profileId.length > 100 || !request.profileId ||
+            !['iracing', 'lmu'].includes(request.game)) throw new Error('Invalid crop preview request.');
+        return runtime.captureCropPreview(request.game);
+      });
       handle('streamVisorStatus', async game => {
         if (!['iracing', 'lmu'].includes(game)) throw new Error('Unsupported stream game.');
         const session = (await runtime.sessionsStatus()).find(item => item.active && item.game === game);

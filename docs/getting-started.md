@@ -1,5 +1,7 @@
 # Getting started
 
+Want to frame the view using a real game image? See the [OpenXR screenshot crop guide](cropping.md).
+
 ## Connect your first profile
 
 1. Install the Windows x64 setup package from [GitHub Releases](https://github.com/DSuzuki35/OpenGridXR/releases/latest).

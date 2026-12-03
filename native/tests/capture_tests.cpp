@@ -150,8 +150,10 @@ int main() {
                 instance.game = "capture-test-" + std::to_string(GetCurrentProcessId());
                 instance.config.enabled = true;
                 instance.config.streaming = streaming;
+                instance.config.crop = {1.1, 12.3, 4.5, 6.7};
                 instance.config.fps = 60;
                 Session session;
+                session.mutableFov = true;
                 session.instance = &instance;
                 session.handle = reinterpret_cast<XrSession>(42);
                 D3D_FEATURE_LEVEL level{};
@@ -226,6 +228,11 @@ int main() {
                     view.subImage.imageRect = {{8, 8}, {48, 48}};
                     view.pose.orientation.w = 1;
                     view.fov = {-.7f, .7f, .7f, -.7f};
+                }
+                session.haveFov=true;
+                for(unsigned eye=0;eye<2;++eye) {
+                    session.originalFov[eye]=projection(views[eye].fov);
+                    if(!streaming)views[eye].fov=angles(og::adjust_projection(session.originalFov[eye],instance.config,true));
                 }
                 instance.config.eye = 1;
                 requestedDepthTime = 0;
@@ -317,6 +324,11 @@ int main() {
                 auto frame = *session.channel.data();
                 session.channel.unlock();
                 require(frame.visorPosition == -1, "capture without a headset visor uses the saved position");
+                require(std::abs(frame.crop[0]-(streaming?0:1.1))<.001 &&
+                        std::abs(frame.crop[1]-(streaming?0:12.3))<.001 &&
+                        std::abs(frame.crop[2]-(streaming?0:4.5))<.001 &&
+                        std::abs(frame.crop[3]-(streaming?0:6.7))<.001,
+                        "capture reports session render crop, with full rendered bounds in streaming mode");
                 require(frame.ready == 1 && frame.width == 48 && frame.height == 48 &&
                             frame.sequence == 1,
                         "selected subimage publishes correct dimensions and sequence");

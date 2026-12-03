@@ -1,0 +1,111 @@
+const {_electron:electron} = require('playwright-core');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const assert = require('node:assert/strict');
+
+(async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'opengrid-crop-preview-'));
+  const env = {...process.env,OPENGRIDXR_DATA_DIR:dir,OPENGRIDXR_TEST_MODE:'1'};
+  delete env.ELECTRON_RUN_AS_NODE;
+  const executable = process.env.OPENGRIDXR_TEST_EXECUTABLE || process.env.OPENGRIDXR_TEST_EXE;
+  const app = await electron.launch({executablePath:executable || require('electron'),args:executable ? [] : [path.resolve('.')],env,timeout:60000});
+  try {
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(15000);
+    const errors = [];
+    page.on('pageerror',error => errors.push(error.message));
+    const preview = page.getByRole('img',{name:'Rectangular crop preview'});
+    await preview.waitFor();
+    const capture = page.getByRole('button',{name:'Capture eye screenshot',exact:true});
+    await capture.waitFor();
+    const fixture = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');canvas.width=1400;canvas.height=1260;
+      const context=canvas.getContext('2d');context.fillStyle='#387c68';context.fillRect(0,0,1400,1260);
+      return {dataUrl:canvas.toDataURL(),width:1400,height:1260,eye:'right',crop:{left:10,right:20,top:5,bottom:25},capturedAt:Date.now()};
+    });
+    await app.evaluate(({ipcMain},snapshot) => {
+      globalThis.cropSnapshot=snapshot;globalThis.cropCalls=[];globalThis.cropBehavior='success';
+      ipcMain.removeHandler('opengrid:captureCropPreview');
+      ipcMain.handle('opengrid:captureCropPreview',async (_event,request) => {
+        globalThis.cropCalls.push(request);
+        if(globalThis.cropBehavior==='error') throw new Error('No current OpenXR eye frame. Start your sim and try again.');
+        if(globalThis.cropBehavior==='defer') return new Promise(resolve => {globalThis.releaseCrop=()=>resolve(globalThis.cropSnapshot);});
+        return globalThis.cropSnapshot;
+      });
+    },fixture);
+    const number = edge => page.getByRole('spinbutton',{name:`${edge} value`,exact:true});
+    const enter = async (edge,value) => {await number(edge).fill(String(value));await number(edge).press('Enter');};
+    for (const [edge,value] of Object.entries({Left:12.3,Right:4.7,Top:6.1,Bottom:18.9})) await enter(edge,value);
+    const beforeCut=await page.getByTestId('crop-cut-area').getAttribute('d');
+    await capture.click();
+    await page.getByTestId('crop-screenshot').waitFor();
+    await page.getByText(/This screenshot was already cropped/).waitFor();
+    await page.getByText(/Right eye · 1400 × 1260 px/).waitFor();
+    const geometry=await preview.evaluate(svg => {
+      const image=svg.querySelector('image');return {viewBox:svg.getAttribute('viewBox').split(' ').map(Number),x:Number(image.getAttribute('x')),y:Number(image.getAttribute('y')),width:Number(image.getAttribute('width')),height:Number(image.getAttribute('height'))};
+    });
+    assert.ok(Math.abs(geometry.viewBox[2]/geometry.viewBox[3]-2000/1800)<1e-8,'Full eye aspect is reconstructed');
+    assert.ok(Math.abs(geometry.x-200)<1e-8 && Math.abs(geometry.y-90)<1e-8,'Captured image keeps its missing margins');
+    assert.equal(geometry.width,1400);assert.equal(geometry.height,1260);
+    const box=await preview.boundingBox();
+    assert.ok(Math.abs(box.width/box.height-2000/1800)<0.01,'Visible preview keeps the full-eye aspect without letterboxing');
+    await enter('Left',13.2);
+    assert.notEqual(await page.getByTestId('crop-cut-area').getAttribute('d'),beforeCut);
+    const slider=page.getByRole('slider',{name:'Left',exact:true});
+    await slider.focus();await slider.press('ArrowRight');
+    assert.equal(await number('Left').inputValue(),'13.3');
+    await enter('Left',40);await enter('Right',40);
+    assert.equal(await number('Right').inputValue(),'30','Each axis retains at least 30%');
+    await enter('Left',13.3);await enter('Right',4.7);
+    await page.getByRole('button',{name:'Save profile',exact:true}).click();
+    await page.getByRole('button',{name:'Profile saved',exact:true}).waitFor();
+    const saved=await page.evaluate(()=>window.openGrid.load());
+    const profile=saved.document.profiles.find(item=>item.id===saved.document.selectedProfileId);
+    assert.deepEqual(profile.view.crop,{left:13.3,right:4.7,top:6.1,bottom:18.9});
+    assert.ok(!JSON.stringify(saved.document).includes('data:image/'),'Screenshots do not enter profile data');
+    assert.deepEqual(await app.evaluate(()=>globalThis.cropCalls),[{profileId:profile.id,game:profile.game}]);
+    await app.evaluate(()=>{globalThis.cropBehavior='error';});
+    await page.getByRole('button',{name:'Retake screenshot',exact:true}).click();
+    await page.getByRole('alert').getByText(/No current OpenXR eye frame/).waitFor();
+    assert.equal(await page.getByTestId('crop-screenshot').getAttribute('href'),fixture.dataUrl,'Previous screenshot survives capture failure');
+    await page.getByRole('group',{name:'Crop guide source'}).getByRole('button',{name:'Illustration',exact:true}).click();
+    assert.equal(await page.getByTestId('crop-screenshot').count(),0);
+    await page.getByRole('group',{name:'Crop guide source'}).getByRole('button',{name:'Screenshot',exact:true}).click();
+    await page.getByRole('button',{name:'Clear screenshot',exact:true}).click();
+    assert.equal(await page.getByTestId('crop-screenshot').count(),0);
+    await app.evaluate(()=>{globalThis.cropBehavior='defer';});
+    await capture.click();
+    await page.getByRole('button',{name:'Capturing…',exact:true}).waitFor();
+    await page.locator('#game-select').selectOption('lmu');
+    await page.locator('#game-select').selectOption('iracing');
+    await app.evaluate(()=>globalThis.releaseCrop());
+    await capture.waitFor();
+    assert.equal(await page.getByTestId('crop-screenshot').count(),0,'Switching away and back rejects the old request');
+    await capture.click();
+    await page.getByRole('button',{name:'Capturing…',exact:true}).waitFor();
+    const nav=page.getByRole('navigation',{name:'Main navigation'});
+    await nav.getByRole('button',{name:'Session',exact:true}).click();
+    await nav.getByRole('button',{name:'View & crop',exact:true}).click();
+    await app.evaluate(()=>globalThis.releaseCrop());
+    await capture.waitFor();
+    assert.equal(await page.getByTestId('crop-screenshot').count(),0,'Remounting the crop workspace rejects the old request');
+    await app.evaluate(()=>{globalThis.cropBehavior='success';globalThis.cropSnapshot={...globalThis.cropSnapshot,crop:{left:0,right:0,top:0,bottom:0}};});
+    await capture.click();await page.getByTestId('crop-screenshot').waitFor();
+    assert.equal(await page.getByText(/This screenshot was already cropped/).count(),0);
+    await page.getByRole('switch',{name:'Disable crop',exact:true}).click();
+    assert.equal(await number('Top').isDisabled(),true);
+    assert.deepEqual(errors,[]);
+    await fs.mkdir(path.resolve('test-results'),{recursive:true});
+    await page.screenshot({path:path.resolve('test-results/crop-preview-140.png'),fullPage:true});
+    await page.getByRole('switch',{name:'Disable crop',exact:true}).click();
+    await page.getByRole('button',{name:'Clear screenshot',exact:true}).click();
+    const dismiss=page.getByRole('button',{name:'Dismiss message',exact:true});
+    if(await dismiss.count()) await dismiss.click();
+    if (process.env.OPENGRIDXR_CAPTURE_DOCS === '1') {
+      await fs.mkdir(path.resolve('docs/images/screenshots'),{recursive:true});
+      await page.screenshot({path:path.resolve('docs/images/screenshots/crop-guide.png'),fullPage:true});
+    }
+    console.log('Crop screenshot geometry, independent precision controls, persistence, errors, source switching and stale requests passed.');
+  } finally {await app.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -22,9 +22,10 @@ const assert = require("node:assert/strict");
   });
   try {
     const page = await app.firstWindow();
-    const crop = page.getByRole("spinbutton", { name: "Left", exact: true });
+    const crop = page.getByRole("spinbutton", { name: "Left value", exact: true });
     await crop.waitFor({ timeout: 20000 });
     await crop.fill("10");
+    await crop.press("Tab");
     const cropBox = await crop.boundingBox();
     const gameBox = await page.locator("#game-select").boundingBox();
 
@@ -127,6 +128,7 @@ const assert = require("node:assert/strict");
       "Workspace becomes editable after save",
     );
     await crop.fill("11");
+    await crop.press("Tab");
     await page
       .getByRole("button", { name: "Save profile", exact: true })
       .click();
