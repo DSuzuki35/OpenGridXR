@@ -340,22 +340,30 @@ export default function App() {
     }));
   }
   function changeGroup(group, patch) {
-    change((next) => {
-      const defaults =
-        group === "overlay"
-          ? overlayDefaults()
-          : group === "sharpening"
-            ? sharpeningDefaults()
-            : group === "telemetry"
-              ? { enabled: false, updateHz: 20 }
-              : group === "spatialOverlays"
-                ? spatialDefaults()
-                : {};
-      next[group] = { ...defaults, ...next[group], ...patch };
-      if (group === "spatialOverlays" && patch.items && next.inputBindings) {
-        next.inputBindings = pruneSpatialBindings(next).inputBindings;
-      }
-    });
+    change((next) => applyGroup(next, group, patch));
+  }
+  function applyGroup(next, group, patch) {
+    const defaults =
+      group === "overlay"
+        ? overlayDefaults()
+        : group === "sharpening"
+          ? sharpeningDefaults()
+          : group === "telemetry"
+            ? { enabled: false, updateHz: 20 }
+            : group === "spatialOverlays"
+              ? spatialDefaults()
+              : {};
+    next[group] = { ...defaults, ...next[group], ...patch };
+    if (group === "spatialOverlays" && patch.items && next.inputBindings) {
+      next.inputBindings = pruneSpatialBindings(next).inputBindings;
+    }
+  }
+  function saveGroup(group, patch, success) {
+    if (busy || helmetPreparing) return;
+    const next = clone(document);
+    applyGroup(next.profiles.find(item => item.id === next.selectedProfileId), group, patch);
+    writeDraft(() => next);
+    save(next, success);
   }
   function changeExtraArea(side, value) {
     change((next) => {
@@ -414,15 +422,15 @@ export default function App() {
       });
     }
   }
-  function save() {
+  function save(next = document, success = "Profile saved. Restart your XR session to apply allocation changes.") {
     if (helmetPreparing) return;
     action(
       "save",
       async () => {
-        validateDocument(document);
-        accept(await api.save(document, revision));
+        validateDocument(next);
+        accept(await api.save(next, revision));
       },
-      "Profile saved. Restart your XR session to apply allocation changes.",
+      success,
     );
   }
   function discardFraming() {
@@ -678,7 +686,7 @@ export default function App() {
                 variant="primary"
                 icon={Save}
                 title="Save the selected game profile. Settings marked for restart apply at the next XR session."
-                onClick={save}
+                onClick={() => save()}
                 disabled={!!busy || !dirty || helmetPreparing}
               >
                 {helmetPreparing ? "Adjusting opening…" : busy === "save"
@@ -1224,6 +1232,7 @@ export default function App() {
               <SpatialOverlaysPanel
                 profile={profile}
                 onChange={(patch) => changeGroup("spatialOverlays", patch)}
+                onSave={(patch, success) => saveGroup("spatialOverlays", patch, success)}
                 run={action}
                 busy={busy}
                 dirty={dirty}

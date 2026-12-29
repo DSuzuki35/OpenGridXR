@@ -45,7 +45,7 @@ direct decimal entry, sliders and fine increment buttons.
 - **Leg length:** shorten the legs if the feet extend through the floor.
 - **Knee height:** adjust the seated bend while preserving leg segment lengths.
 
-Save the profile to apply. With **Remember placement for this car** enabled,
+Save the profile to apply. With the car listed under **Mapped vehicles**,
 these values belong to that car's wheel placement. **Reset seat & body fit**
 resets only the body adjustments; wheel placement, colors and visibility stay.
 The renderer limits upper-body adjustments to keep the hands within reach.
