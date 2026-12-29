@@ -163,7 +163,7 @@ function createTelemetry({ executable, spawnProcess = spawn, now = Date.now, che
       const r = s.record;
       if (!s.child || !r || r.status !== "live" || r.stale || !r.connected || now() - s.received > 1500 ||
           typeof r.data.carId !== "string" || !r.data.carId.startsWith(game + "-")) return null;
-      return { id: r.data.carId, name: r.data.carName || r.data.carId };
+      return { id: r.data.carId, name: r.data.carName || r.data.carId, ...(r.data.inCar === false && { inCar: false }) };
     },
     async status(game, settings = { enabled: false, updateHz: 20 }) {
       if (closed) throw new Error("Telemetry controller is closed.");

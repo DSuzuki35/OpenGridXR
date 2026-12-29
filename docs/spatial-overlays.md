@@ -89,6 +89,10 @@ Under **Recenter overlays**, assign a keyboard shortcut, a wheel or joystick but
 
 To center both the game and the overlays with one press, assign the same input to the sim’s own VR recenter action. OpenGrid listens for the keyboard shortcut while the sim has focus and leaves the key available to the game. You can also recenter from the desktop button.
 
+## Hide an overlay outside the car
+
+Turn off **Show outside the car** to show an overlay only while you are driving. It is on by default. OpenGrid uses the Telemetry module to tell when you are in the car, so keep Telemetry enabled; without it the overlay stays hidden. A hidden overlay releases its page and capture and reloads when you get back in. The OpenGrid menu always stays available.
+
 ## Choose what appears in the stream
 
 Each enabled non-menu overlay has a separate **Show in stream** switch, off by default. Enable it only for sources intended for viewers. The stream uses the overlay's VR position, size, orientation and opacity. It projects that geometry through the selected captured eye and the same crop/stabilization camera as the game image, before display letterboxing. There are no separate 2D placement controls for the stream.

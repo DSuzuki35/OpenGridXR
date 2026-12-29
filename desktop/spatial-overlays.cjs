@@ -11,7 +11,7 @@ const { createQuickMenuGateway, menuActions } = require('./quick-menu.cjs');
 
 async function createSpatialOverlays({ electron, executable, getSessions, getCar, model, hostFactory = createOverlayHost, stageDriverAsset = stageDriver, wheelLightsFactory = createWheelLights, setTimer = setInterval, clearTimer = clearInterval, getMenuState, onMenuAction, onSteeringSettings }) {
   const { BrowserWindow, desktopCapturer, session, screen } = electron;
-  const { effectiveOverlayRates, hasWheelScreen, hasWheelLights, hasWheelDriver, supportsDriverAxis, wheelLightDevice, spatialDefaults, overlayPlacement, overlayDriverFit, steeringDefaults, driverDefaults, spatialPositionLimits } = await import(pathToFileURL(path.join(__dirname, "../src/spatial-overlays.mjs")).href);
+  const { effectiveOverlayRates, hasWheelScreen, hasWheelLights, hasWheelDriver, supportsDriverAxis, wheelLightDevice, spatialDefaults, hiddenOutsideCar, overlayPlacement, overlayDriverFit, steeringDefaults, driverDefaults, spatialPositionLimits } = await import(pathToFileURL(path.join(__dirname, "../src/spatial-overlays.mjs")).href);
   const driverDirectory = electron.app?.isPackaged ? path.join(process.resourcesPath, "drivers") : path.join(__dirname, "../assets/drivers");
   const games = new Map(), selections = new Map(), titles = new Map();
   let document = null, closed = false, syncing = false, syncAgain = false, generation = 0, timer = null;
@@ -351,15 +351,22 @@ async function createSpatialOverlays({ electron, executable, getSessions, getCar
         g.message = hostState.error || "GPU overlay host connected.";
         if (!hostState.available) { g.car = null; for (const id of [...g.sources.keys()]) stopSource(g, id); continue; }
         const rates = effectiveOverlayRates(settings);
-        const wanted = new Set(settings.items.filter((o, slot) => o.enabled && rates[slot] > 0).slice(0, hostState.capacity).map((o) => o.id));
+        const carOnly = settings.items.some((o, slot) => o.enabled && rates[slot] > 0 && hiddenOutsideCar(o));
+        let car = null;
+        if (carOnly && getCar) {
+          try { car = await getCar(game); } catch { /* treat unavailable telemetry as outside the car */ }
+          if (closed || expectedGeneration !== generation) return;
+        }
+        const driving = !!car && car.inCar !== false;
+        const visible = (o, slot) => o.enabled && rates[slot] > 0 && (driving || !hiddenOutsideCar(o));
+        const wanted = new Set(settings.items.filter(visible).slice(0, hostState.capacity).map((o) => o.id));
         if (hostState.streamActive) settings.items.forEach((item, slot) => {
-          if (item.enabled && streamEnabled(item) && rates[slot] > 0) wanted.add(item.id);
+          if (streamEnabled(item) && visible(item, slot)) wanted.add(item.id);
         });
         const needsCar = settings.items.some(item => wanted.has(item.id) && item.kind === "url" &&
           (g.editorUntil > Date.now() || g.placing?.id === item.id || item.carPlacements?.length || item.resetShortcut || p.inputBindings?.enabled &&
             p.inputBindings.bindings.some(binding => [`spatialOverlays.${item.id}.place`, `spatialOverlays.${item.id}.reset`].includes(binding.actionId))));
-        let car = null;
-        if (needsCar && getCar) {
+        if (needsCar && !carOnly && getCar) {
           try { car = await getCar(game); } catch { /* keep the default placement while telemetry reconnects */ }
           if (closed || expectedGeneration !== generation) return;
         }

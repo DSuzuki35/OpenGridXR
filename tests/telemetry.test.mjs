@@ -111,6 +111,9 @@ test("a dashboard can identify the car at 1 Hz and share the active telemetry re
     Object.assign(packetWithCar.data, {carId:"iracing-123",carName:"Test car"});
     f.children[0].stdout.write(JSON.stringify(packetWithCar) + "\n");
     assert.deepEqual(await f.controller.currentCar("iracing"), {id:"iracing-123",name:"Test car"});
+    const outside = structuredClone(packetWithCar); outside.sequence++; outside.data.inCar = false;
+    f.children[0].stdout.write(JSON.stringify(outside) + "\n");
+    assert.deepEqual(await f.controller.currentCar("iracing"), {id:"iracing-123",name:"Test car",inCar:false}, "a loaded car can be empty");
     f.advance(1600);
     assert.equal(await f.controller.currentCar("iracing"), null, "silence expires the car identity");
     await f.controller.status("iracing", {enabled:true,updateHz:20});

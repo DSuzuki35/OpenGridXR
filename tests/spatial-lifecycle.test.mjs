@@ -178,3 +178,47 @@ test("enabling the experimental driver on a live wheel stages once and keeps its
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("an overlay hidden outside the car releases its source and slot until the player drives", async () => {
+  const windows = [];
+  let car = null, carReads = 0;
+  class Window {
+    static getAllWindows() { return []; }
+    constructor() {
+      this.webContents = new EventEmitter();
+      for (const key of ["setAudioMuted", "setFrameRate", "setWindowOpenHandler", "stop"]) this.webContents[key] = () => {};
+      windows.push(this);
+    }
+    loadURL(url) { this.url = url; return Promise.resolve(); }
+    isDestroyed() { return this.destroyed === true; }
+    destroy() { this.destroyed = true; }
+  }
+  const makeSession = () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, removeAllListeners() {}, on() {}, setDisplayMediaRequestHandler() {} });
+  const controller = await createSpatialOverlays({
+    electron: { BrowserWindow: Window, session: { fromPartition: makeSession } }, executable: "fixture",
+    getSessions: async () => [{ game: "iracing", active: true, engineLoaded: true }], model: { validateDocument },
+    getCar: async () => { carReads++; return car; },
+    hostFactory: () => ({ start() {}, running: () => true, close() {}, send() {},
+      state: () => ({ available: true, capacity: 1, frameErrors: {} }) }),
+  });
+  const document = createDocument(), settings = document.profiles[0].spatialOverlays;
+  settings.enabled = true;
+  settings.items = ["driving", "always"].map(name => ({ ...createSpatialOverlay(), enabled: true, url: `http://localhost:8888/${name}` }));
+  const shown = () => windows.filter(window => !window.destroyed && window.url).map(window => new URL(window.url).pathname);
+  const expect = async (path, message) => {
+    controller.update(document);
+    const deadline = Date.now() + 3000;
+    while (shown().join() !== path && Date.now() < deadline) await delay(10);
+    assert.deepEqual(shown(), [path], message);
+  };
+  try {
+    await expect("/driving", "overlays show everywhere by default");
+    assert.equal(carReads, 0, "the default does not start telemetry");
+    settings.items[0].showOutsideCar = false;
+    await expect("/always", "no car hides the overlay and frees its slot");
+    car = { id: "iracing-1", name: "Test car" };
+    await expect("/driving", "driving shows it");
+    car = { ...car, inCar: false };
+    await expect("/always", "leaving a loaded car hides it again");
+  } finally { controller.close(); }
+});
