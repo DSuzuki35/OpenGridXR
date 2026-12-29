@@ -111,3 +111,8 @@
   .placement-fields, .placement-steering .placement-fields, .driver-fit-settings .placement-fields { grid-template-columns: 1fr; }
   .placement-opacity .placement-field { display: block; }
 }
+.mapped-vehicles ul { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.mapped-vehicles li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid #403347; border-radius: 6px; }
+.mapped-vehicles li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: #ebe3ef; }
+.mapped-vehicles li small { margin-left: 8px; color: #b4a7be; font-size: 11px; }
+.mapped-vehicles li .button { min-height: 30px; padding: 5px 10px; font-size: 11px; }

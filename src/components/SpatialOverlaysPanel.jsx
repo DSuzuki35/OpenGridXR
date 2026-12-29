@@ -15,6 +15,7 @@ import {
   Move,
   Plus,
   RefreshCw,
+  Save,
   Settings2,
   Trash2,
 } from "lucide-react";
@@ -27,7 +28,7 @@ import {
   occupiedShortcuts,
   spatialShortcutEntries,
   effectiveOverlayRates,
-  overlayPlacement, updateCarPlacement, steeringDefaults,
+  overlayPlacement, saveCarPlacement, removeCarPlacement, carLabel, steeringDefaults,
 } from "../spatial-overlays.mjs";
 import { Button, Note, Panel, Range, Segmented, Toggle } from "./Controls.jsx";
 import { BindingButton, describeInput, useInputBindings } from "./BindingContext.jsx";
@@ -197,6 +198,7 @@ function ControllerBindingRow({ actionId, label, children }) {
 export default function SpatialOverlaysPanel({
   profile,
   onChange,
+  onSave,
   run,
   busy,
   dirty,
@@ -302,10 +304,13 @@ export default function SpatialOverlaysPanel({
   const edit = (patch) => {
     if (selected) updateItem(selected.id, patch);
   };
-  const editPlacement = (id, patch) => onChange({ items: settings.items.map(item => {
-    if (item.id !== id) return item;
-    return overlayPlacement(item, car?.id) === item ? { ...item, ...patch } : updateCarPlacement(item, car.id, patch);
-  }) });
+  // With a car active, an edit belongs to that car. The default placement stays as it is for every other car.
+  const editPlacement = (id, patch) => {
+    const item = settings.items.find(entry => entry.id === id);
+    const listed = item && overlayPlacement(item, car?.id) !== item;
+    if (car && item?.kind === "url" && (listed || (item.carPlacements?.length || 0) < 256)) onChange(saveCarPlacement(settings, id, car, patch));
+    else updateItem(id, patch);
+  };
   const setPose = patch => editPlacement(selected.id, patch);
   const wheelOptions = [...wheelModels, ...customWheels];
   for (const item of settings.items) {
@@ -401,13 +406,29 @@ export default function SpatialOverlaysPanel({
   const placementPanel = selected && (
     <Panel title={selected.kind === "url" ? "Dashboard placement" : "Position & anchoring"} icon={Move} className="placement-editor">
       <fieldset className="placement-editor-body" disabled={!!busy}
-        key={`${profile.id}:${selected.id}:${hasCarPlacement ? car.id : "default"}`}>
+        key={`${profile.id}:${selected.id}:${car?.id || "default"}`}>
         <legend className="sr-only">Edit overlay placement</legend>
         {selected.kind === "url" && <div className="placement-setup">
-          <Toggle label="Remember placement for this car" checked={hasCarPlacement}
-            disabled={!car || !!busy || (!hasCarPlacement && selected.carPlacements?.length >= 256)}
-            description={car ? `${car.name} · ${hasCarPlacement ? "Editing this car’s placement." : "Using the default placement."}` : "Editing the default placement. Enter a driving session with Telemetry enabled to identify the car."}
-            onChange={remember => edit({ carPlacements: remember ? updateCarPlacement(selected, car.id, {}).carPlacements : selected.carPlacements.filter(entry => entry.carId !== car.id) })} />
+          <div className="mapped-vehicles">
+            <h3>Mapped vehicles</h3>
+            <p>{car ? `${car.name} · ${hasCarPlacement ? "Using its own placement. Saving overwrites it." : "Using the default placement. Adjusting it adds this car to the list."}` : "Editing the default placement. Enter a driving session with Telemetry enabled to identify the car."}</p>
+            <div className="placement-actions">
+              <Button icon={Save} disabled={!car || !!busy || (!hasCarPlacement && selected.carPlacements?.length >= 256)}
+                onClick={() => onSave(saveCarPlacement(settings, selected.id, car), `Position saved to ${car.name}.`)}>{car ? `Save position to ${car.name}` : "Save position to this car"}</Button>
+            </div>
+            {selected.carPlacements?.length > 0 && <ul aria-label="Mapped vehicles">
+              {selected.carPlacements.map(({ carId, ...saved }) => {
+                const current = car?.id === carId, name = current ? car.name : carLabel(carId, settings.carNames);
+                return <li key={carId}>
+                  <span><strong>{name}</strong>{current && <small>Current car</small>}</span>
+                  {car && !current && <Button disabled={!!busy} aria-label={`Load position from ${name}`}
+                    onClick={() => onChange(saveCarPlacement(settings, selected.id, car, saved))}>Load this position</Button>}
+                  <button type="button" className="icon-button" aria-label={`Remove saved position for ${name}`} disabled={!!busy}
+                    onClick={() => onChange(removeCarPlacement(settings, selected.id, carId))}><Trash2 size={14} /></button>
+                </li>;
+              })}
+            </ul>}
+          </div>
           <ControllerBindingRow actionId={`spatialOverlays.${selected.id}.place`} label="Grab / fix dashboard">
             <p>Press once to grab the dashboard where it is. Move or turn your head to adjust it, then press again to fix it in place. Grab it again to continue from that position.</p>
           </ControllerBindingRow>
@@ -679,9 +700,9 @@ export default function SpatialOverlaysPanel({
                     <details className="driver-fit-settings" open>
                       <summary>Seat &amp; body fit</summary>
                       <p className="panel-description">Adjust the driver without moving the wheel. Positive seat distance moves the body back; positive torso lean reclines it. Hands stay at the grips.</p>
-                      <PlacementFields key={`${profile.id}:${selected.id}:${car?.id || "default"}:${hasCarPlacement}`} axes={Object.keys(driverFitDefaults)} pose={overlayDriverFit(selected, car?.id)} onChange={setPose} />
+                      <PlacementFields key={`${profile.id}:${selected.id}:${car?.id || "default"}`} axes={Object.keys(driverFitDefaults)} pose={overlayDriverFit(selected, car?.id)} onChange={setPose} />
                       <Button onClick={() => setPose(driverFitDefaults)}>Reset seat &amp; body fit</Button>
-                      <p className="selection-hint">{hasCarPlacement ? "Saved with this car’s wheel placement." : "Enable Remember placement for this car to keep a separate fit for each car."} Save the profile to apply. Body fit is limited by arm reach.</p>
+                      <p className="selection-hint">{hasCarPlacement ? "Saved with this car’s wheel placement." : "Use Save position under Mapped vehicles to keep a separate fit for each car."} Save the profile to apply. Body fit is limited by arm reach.</p>
                       {selectedStatus?.driverFitLimited && <Note tone="warning">The requested seat position exceeds arm reach. The body has been kept within reach so the hands stay on the wheel. Move the seat closer or reduce the adjustment.</Note>}
                     </details>
                     {driverAxisSupported && selectedStatus?.driverError && <Note tone="warning">{selectedStatus.driverError}</Note>}

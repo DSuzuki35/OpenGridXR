@@ -63,6 +63,29 @@ export function updateCarPlacement(item, carId, patch) {
   if (placements.length >= 256) throw new Error("This dashboard already has 256 saved car placements.");
   return { ...item, carPlacements: [...placements, pose] };
 }
+const carIdPattern = /^(?:iracing-[1-9]\d*|lmu-[0-9a-f]+)$/;
+// Names are for display only. They stay beside the poses, so older versions still accept the profile.
+export function saveCarPlacement(settings, itemId, car, patch = {}) {
+  const items = settings.items.map(item => item.id === itemId ? updateCarPlacement(item, car.id, patch) : item);
+  return { items, carNames: nameCar(settings.carNames, car) };
+}
+export function nameCar(carNames, car) {
+  const name = String(car?.name || "").replace(/[\x00-\x1f]/g, "").trim().slice(0, 80).trim();
+  return { ...carNames, ...(name && carIdPattern.test(car.id) && { [car.id]: name }) };
+}
+// Placements saved before names were kept have only an ID. LMU IDs hold the model name in lower case, as hex.
+export function carLabel(carId, carNames) {
+  if (carNames?.[carId]) return carNames[carId];
+  const lmu = /^lmu-((?:[2-7][0-9a-f])+)$/.exec(carId);
+  if (lmu) return lmu[1].replace(/../g, hex => String.fromCharCode(parseInt(hex, 16)));
+  return carId.replace(/^iracing-(\d+)$/, "iRacing car $1");
+}
+export function removeCarPlacement(settings, itemId, carId) {
+  const items = settings.items.map(item => item.id === itemId
+    ? { ...item, carPlacements: (item.carPlacements || []).filter(pose => pose.carId !== carId) } : item);
+  const used = new Set(items.flatMap(item => (item.carPlacements || []).map(pose => pose.carId)));
+  return { items, carNames: Object.fromEntries(Object.entries(settings.carNames || {}).filter(([id]) => used.has(id))) };
+}
 export function createSpatialOverlay() {
   return { id: globalThis.crypto.randomUUID(), name: "New overlay", enabled: false, showInStream: false, cockpitOcclusion: false, kind: "url", url: "", windowId: "", displayId: "", shortcut: "", interaction: "mouse", precisionScale: 1.75, precisionShortcut: "", width: 1024, height: 576, fps: 10,
     ...steeringDefaults, anchor: "local", x: 0, y: -0.35, z: -1, yaw: 0, pitch: 0, roll: 0, widthMeters: 0.6, opacity: 100 };
@@ -127,6 +150,9 @@ export function validateSpatialOverlays(s) {
   const validShortcut = value => value === undefined || (typeof value === "string" && (value === "" || /^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?F(?:[1-9]|1[0-2])$/.test(value)));
   if (s.recenterShortcut !== undefined && s.recenterShortcut !== "" &&
       (typeof s.recenterShortcut !== "string" || !recenterChord.test(s.recenterShortcut))) fail();
+  if (s.carNames !== undefined && (!s.carNames || typeof s.carNames !== "object" || Array.isArray(s.carNames) ||
+      Object.keys(s.carNames).length > 15 * 256 || Object.entries(s.carNames).some(([id, name]) => id.length > 64 || !carIdPattern.test(id) ||
+        typeof name !== "string" || !name.trim() || name.length > 80 || /[\x00-\x1f]/.test(name)))) fail();
   const ids = new Set();
   let menuCount = 0;
   for (const o of s.items) {
@@ -156,7 +182,7 @@ export function validateSpatialOverlays(s) {
       const carIds = new Set();
       for (const pose of o.carPlacements) {
         validatePlacement(pose);
-        if (typeof pose.carId !== "string" || pose.carId.length > 64 || !/^(?:iracing-[1-9]\d*|lmu-[0-9a-f]+)$/.test(pose.carId) || carIds.has(pose.carId) || Object.keys(pose).some(key => key !== "carId" && !placementKeys.includes(key))) fail();
+        if (typeof pose.carId !== "string" || pose.carId.length > 64 || !carIdPattern.test(pose.carId) || carIds.has(pose.carId) || Object.keys(pose).some(key => key !== "carId" && !placementKeys.includes(key))) fail();
         carIds.add(pose.carId);
       }
     }
