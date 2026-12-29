@@ -32,6 +32,19 @@ int main(){try{
     check(near(i.data.lateralAccelMps2,4.5)&&near(i.data.longitudinalAccelMps2,-6)&&near(i.data.verticalAccelMps2,9.8),"SDK acceleration uses declared SI units");
     auto wrongUnits=fixture::iracing();wrongUnits.put<char>(112+17*144+112,'g');
     check(!ir.read(wrongUnits).data.lateralAccelMps2,"unrecognized acceleration units are not guessed");
+    auto highRate=fixture::iracing();
+    for(int n=0;n<3;++n){
+        const std::size_t descriptor=112+(17+n)*144,offset=80+n*24;
+        highRate.put<int>(descriptor+4,int(offset));highRate.put<int>(descriptor+8,6);
+        for(int sample=0;sample<6;++sample)highRate.put<float>(4352+offset+sample*4,float(n+1+sample*10));
+    }
+    auto high=ir.read(highRate);
+    check(high.status==ReadStatus::Valid&&near(high.data.speedMps,50),"360 Hz acceleration does not reject the telemetry feed");
+    check(near(high.data.lateralAccelMps2,1)&&near(high.data.longitudinalAccelMps2,2)&&near(high.data.verticalAccelMps2,3),"360 Hz acceleration uses the first sample");
+    highRate.put<int>(112+17*144+8,7);
+    check(ir.read(highRate).status==ReadStatus::Invalid,"oversized acceleration arrays rejected");
+    auto arraySpeed=fixture::iracing();arraySpeed.put<int>(112+8,6);
+    check(ir.read(arraySpeed).status==ReadStatus::Invalid,"other scalar channels still require one value");
     check(near(i.data.throttle,.9)&&near(i.data.brake,.2)&&near(i.data.clutch,.25),"raw pedals and clutch depression normalized");
     check(near(i.data.fuelLiters,42)&&i.data.lap==5&&i.data.lapsCompleted==4,"iRacing fuel and lap channels");
     check(i.data.flags.yellow==true&&i.data.flags.blue==true&&i.data.inPits==true,"iRacing flags and pit status");

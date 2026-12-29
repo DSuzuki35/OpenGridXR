@@ -167,7 +167,9 @@ struct IRacingDecoder::Impl {
             bool wanted=std::any_of(std::begin(Channels),std::end(Channels),[&](auto name){return v.name==name;});
             if(!wanted)continue;
             const bool array=v.name=="CarIdxLapDistPct"||v.name=="CarIdxTrackSurface";
-            if((array?count>128:count!=1)||std::any_of(variables.begin(),variables.end(),[&](auto&x){return x.name==v.name;}))return false;
+            // With irsdkLog360Hz=1 iRacing publishes six samples per tick; get() reads the first.
+            const bool multiSample=v.name=="LatAccel"||v.name=="LongAccel"||v.name=="VertAccel";
+            if(count>(array?128:multiSample?6:1)||std::any_of(variables.begin(),variables.end(),[&](auto&x){return x.name==v.name;}))return false;
             v.count=count;
             variables.push_back(std::move(v));
         }
