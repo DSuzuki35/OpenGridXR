@@ -817,6 +817,12 @@ XrResult XRAPI_CALL destroy_instance(XrInstance h) {
     }
     return result;
 }
+// Multithread protection makes every call on the game's immediate context take a
+// lock, including the game's own draws, so it costs CPU time on the render thread
+// for the whole session. Capture, overlays and image processing use the context
+// inside the game's own OpenXR calls, and the helmet turns protection on itself.
+// Only the LMU integration keeps it here.
+bool needs_context_protection(const Instance &i) { return i.game == "lmu"; }
 XrResult XRAPI_CALL create_session(XrInstance h, const XrSessionCreateInfo *info, XrSession *out) {
     LOCK;
     auto it = instances.find(h);
@@ -844,10 +850,8 @@ XrResult XRAPI_CALL create_session(XrInstance h, const XrSessionCreateInfo *info
                 s->device = reinterpret_cast<const XrGraphicsBindingD3D11KHR *>(n)->device;
                 if (s->device) {
                     s->device->GetImmediateContext(&s->context);
-                    // Output can start in either mode after session creation.
-                    // The downstream engine may present from a separate thread.
                     ComPtr<ID3D11Multithread> multithread;
-                    if (SUCCEEDED(s->context.As(&multithread)))
+                    if (needs_context_protection(i) && SUCCEEDED(s->context.As(&multithread)))
                         multithread->SetMultithreadProtected(TRUE);
                     if (og::sharpening_active(i.config.sharpening) || (!i.config.color.configured&&og::scene_color_active(i.config.visorColor)) || i.config.color.enabled)
                         s->processor =
@@ -941,7 +945,10 @@ XrResult XRAPI_CALL locate_views(XrSession h, const XrViewLocateInfo *info, XrVi
         for (unsigned e = 0; e < 2; ++e) {
             auto original = projection(views[e].fov);
             auto p = og::adjust_projection(original, s.instance->config, s.mutableFov);
-            views[e].fov = angles(p);
+            // Leave the runtime's exact angles alone when nothing is cropped or expanded.
+            if (p.left != original.left || p.right != original.right || p.up != original.up ||
+                p.down != original.down)
+                views[e].fov = angles(p);
             const auto &previous = s.originalFov[e];
             if (!s.haveFov || std::abs(original.left - previous.left) > 1e-5 ||
                 std::abs(original.right - previous.right) > 1e-5 ||
