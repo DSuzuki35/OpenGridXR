@@ -617,6 +617,12 @@ export default function SpatialOverlaysPanel({
                   onChange={(enabled) => edit({ enabled })}
                 />
               </div>
+              {selected.kind !== "menu" && <Toggle
+                label="Show outside the car"
+                checked={selected.showOutsideCar !== false}
+                onChange={(showOutsideCar) => edit({ showOutsideCar })}
+                description="Turn off to hide this overlay in the garage and menus. Needs Telemetry to tell when you are driving."
+              />}
               {selected.kind !== "menu" && <div className="spatial-stream-visibility">
                 <Toggle
                   label="Show in stream"

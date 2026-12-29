@@ -46,6 +46,10 @@ export const steeringAxes = Object.freeze(["x", "y", "z", "rx", "ry", "rz", "sli
 export const poseRanges = Object.freeze({ ...spatialPositionLimits, yaw: [-180,180], pitch: [-180,180], roll: [-180,180], widthMeters: [0.1,3] });
 export const steeringRanges = Object.freeze({ pivotX: [-5,5], pivotY: [-5,5], pivotZ: [-5,5], steeringTilt: [-90,90] });
 const placementKeys = ["anchor", ...Object.keys(poseRanges), ...Object.keys(steeringDefaults), ...Object.keys(driverFitDefaults)];
+// Unset means visible everywhere. The menu always stays reachable.
+export function hiddenOutsideCar(item) {
+  return item.kind !== "menu" && item.showOutsideCar === false;
+}
 export function overlayPlacement(item, carId) {
   return (item.kind === "url" && carId && item.carPlacements?.find(pose => pose.carId === carId)) || item;
 }
@@ -149,6 +153,7 @@ export function validateSpatialOverlays(s) {
     }
     if (o.driverEnabled && !hasWheelDriver(o.wheelModel)) fail();
     if (o.showInStream !== undefined && typeof o.showInStream !== "boolean") fail();
+    if (o.showOutsideCar !== undefined && typeof o.showOutsideCar !== "boolean") fail();
     if (o.cockpitOcclusion !== undefined && typeof o.cockpitOcclusion !== "boolean") fail();
     validatePlacement(o);
     if (o.carPlacements !== undefined) {

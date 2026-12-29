@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSpatialOverlay, createQuickMenuOverlay, spatialDefaults, validateSpatialOverlays, validateSpatialShortcuts, effectiveOverlayRates } from "../src/spatial-overlays.mjs";
+import { createSpatialOverlay, hiddenOutsideCar, createQuickMenuOverlay, spatialDefaults, validateSpatialOverlays, validateSpatialShortcuts, effectiveOverlayRates } from "../src/spatial-overlays.mjs";
 import { createProfile, normalizeProfile, parseProfile } from "../src/model.mjs";
 import * as spatial from "../src/spatial-overlays.mjs";
 
@@ -78,6 +78,18 @@ test("stream visibility is private by default and legacy overlays remain valid",
   settings.items[0].showInStream = true; validateSpatialOverlays(settings);
   settings.items[0].showInStream = "true"; assert.throws(() => validateSpatialOverlays(settings));
   delete settings.items[0].showInStream; validateSpatialOverlays(settings);
+});
+test("overlays show outside the car unless turned off, and the menu always stays reachable", () => {
+  const profile = createProfile(), wheel = createSpatialOverlay(), legacy = createSpatialOverlay();
+  wheel.showOutsideCar = false; delete legacy.showOutsideCar;
+  profile.spatialOverlays.items = [wheel, legacy];
+  const imported = parseProfile(JSON.stringify({ version: 1, profile }));
+  assert.deepEqual(imported.spatialOverlays.items.map(hiddenOutsideCar), [true, false]);
+  assert.equal(hiddenOutsideCar({ ...wheel, kind: "menu" }), false);
+  for (const value of ["false", 0, null]) {
+    wheel.showOutsideCar = value;
+    assert.throws(() => parseProfile(JSON.stringify(profile)));
+  }
 });
 test("cockpit occlusion round-trips per dashboard and defaults off for legacy overlays", () => {
   const profile = createProfile(), dashboard = createSpatialOverlay(), legacy = createSpatialOverlay();

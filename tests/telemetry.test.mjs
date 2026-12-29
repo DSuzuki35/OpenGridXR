@@ -111,6 +111,9 @@ test("a dashboard can identify the car at 1 Hz and share the active telemetry re
     Object.assign(packetWithCar.data, {carId:"iracing-123",carName:"Test car"});
     f.children[0].stdout.write(JSON.stringify(packetWithCar) + "\n");
     assert.deepEqual(await f.controller.currentCar("iracing"), {id:"iracing-123",name:"Test car"});
+    const outside = structuredClone(packetWithCar); outside.sequence++; outside.data.inCar = false;
+    f.children[0].stdout.write(JSON.stringify(outside) + "\n");
+    assert.deepEqual(await f.controller.currentCar("iracing"), {id:"iracing-123",name:"Test car",inCar:false}, "a loaded car can be empty");
     f.advance(1600);
     assert.equal(await f.controller.currentCar("iracing"), null, "silence expires the car identity");
     await f.controller.status("iracing", {enabled:true,updateHz:20});
@@ -121,5 +124,22 @@ test("a dashboard can identify the car at 1 Hz and share the active telemetry re
     assert.deepEqual(f.children.at(-1).args, ["--game","iracing","--rate","1"]);
     f.advance(3000); f.controller.reap();
     assert.equal(f.children.at(-1).killed, true);
+  } finally { f.controller.close(); }
+});
+
+test("driving is known for a car the sim does not name, such as LMU before 1.42", async () => {
+  const f = fixture();
+  try {
+    await f.controller.currentCar("lmu");
+    const send = (sequence, data) => {
+      const record = packet(); record.game = "lmu"; record.source = "lmu-native"; record.sequence = sequence; Object.assign(record.data, data);
+      f.children[0].stdout.write(JSON.stringify(record) + "\n");
+    };
+    send(2, { inCar: true });
+    assert.deepEqual(await f.controller.currentCar("lmu"), { inCar: true });
+    send(3, { inCar: false });
+    assert.equal(await f.controller.currentCar("lmu"), null);
+    send(4, { inCar: true, carId: "lmu-74657374206774", carName: "Test GT" });
+    assert.deepEqual(await f.controller.currentCar("lmu"), { id: "lmu-74657374206774", name: "Test GT" });
   } finally { f.controller.close(); }
 });

@@ -105,6 +105,7 @@ int main(){try{
     check(!ir.read(invalidOpponent).data.carsNearby,"unavailable in-world opponent distance is not undercounted");
     auto oldContext=lb;oldContext.put<int>(64,12000);
     check(!lm.read(oldContext).data.cloudCover&&!lm.read(oldContext).data.timeOfDaySeconds,"new LMU fields remain unknown on older unverified versions");
+    check(!lm.read(oldContext).data.carId&&lm.read(oldContext).data.inCar==true,"older LMU versions report driving without a car model");
     auto staleScore=lb;staleScore.put<double>(1700,100);
     check(!lm.read(staleScore).data.carsNearby&&!lm.read(staleScore).data.airTempC,"old scoring context is not attached to fresh physics");
     Tracker contextTracker;auto cr=contextTracker.observe(Game::IRacing,ic,0,1000);
