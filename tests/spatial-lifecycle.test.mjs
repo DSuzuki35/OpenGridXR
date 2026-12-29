@@ -189,6 +189,7 @@ test("an overlay hidden outside the car releases its source and slot until the p
       for (const key of ["setAudioMuted", "setFrameRate", "setWindowOpenHandler", "stop"]) this.webContents[key] = () => {};
       windows.push(this);
     }
+    setBounds() {}
     loadURL(url) { this.url = url; return Promise.resolve(); }
     isDestroyed() { return this.destroyed === true; }
     destroy() { this.destroyed = true; }
