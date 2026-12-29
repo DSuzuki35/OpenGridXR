@@ -363,7 +363,7 @@ export default function App() {
     const next = clone(document);
     applyGroup(next.profiles.find(item => item.id === next.selectedProfileId), group, patch);
     writeDraft(() => next);
-    save(next, success);
+    save(next, dirty ? `${success} Your other unsaved changes were saved too.` : success);
   }
   function changeExtraArea(side, value) {
     change((next) => {

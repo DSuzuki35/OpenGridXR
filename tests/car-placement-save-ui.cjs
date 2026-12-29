@@ -25,16 +25,16 @@ const fs = require("node:fs/promises"), path = require("node:path"), os = requir
     const save = page.getByRole("button", { name: "Save position to Cup car", exact: true });
     const stored = async () => (await page.evaluate(() => window.openGrid.load())).document.profiles[0].spatialOverlays;
     await save.waitFor();
-    for (const [value, base] of [[0.2, 0.2], [0.3, 0.2]]) {
+    for (const value of [0.2, 0.3]) {
       await horizontal.fill(String(value)); await horizontal.press("Enter");
       await save.click();
       await page.getByRole("button", { name: "Profile saved", exact: true }).waitFor();
       const saved = await stored(), item = saved.items[0];
       assert.deepEqual(item.carPlacements.map(pose => [pose.carId, pose.x]), [["iracing-22", value]], "one entry holds the latest position");
-      assert.equal(item.x, base, "overwriting a car leaves the default placement alone");
+      assert.equal(item.x, 0, "saving a car leaves the default placement alone");
       assert.deepEqual(saved.carNames, { "iracing-22": "Cup car" });
     }
-    await page.getByText("Position saved to Cup car.", { exact: true }).waitFor();
+    await page.getByText("Position saved to Cup car. Your other unsaved changes were saved too.", { exact: true }).waitFor();
     console.log("One press saves the current position to the car and overwrites it next time.");
   } finally {
     await app.evaluate(({ BrowserWindow }) => { for (const win of BrowserWindow.getAllWindows()) win.destroy(); }).catch(() => {});
