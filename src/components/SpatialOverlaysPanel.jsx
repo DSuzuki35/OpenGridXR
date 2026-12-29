@@ -28,7 +28,7 @@ import {
   occupiedShortcuts,
   spatialShortcutEntries,
   effectiveOverlayRates,
-  overlayPlacement, saveCarPlacement, removeCarPlacement, steeringDefaults,
+  overlayPlacement, saveCarPlacement, removeCarPlacement, carLabel, steeringDefaults,
 } from "../spatial-overlays.mjs";
 import { Button, Note, Panel, Range, Segmented, Toggle } from "./Controls.jsx";
 import { BindingButton, describeInput, useInputBindings } from "./BindingContext.jsx";
@@ -418,7 +418,7 @@ export default function SpatialOverlaysPanel({
             </div>
             {selected.carPlacements?.length > 0 && <ul aria-label="Mapped vehicles">
               {selected.carPlacements.map(({ carId, ...saved }) => {
-                const current = car?.id === carId, name = current ? car.name : settings.carNames?.[carId] || carId;
+                const current = car?.id === carId, name = current ? car.name : carLabel(carId, settings.carNames);
                 return <li key={carId}>
                   <span><strong>{name}</strong>{current && <small>Current car</small>}</span>
                   {car && !current && <Button disabled={!!busy} aria-label={`Load position from ${name}`}

@@ -1,6 +1,6 @@
 "use strict";
 
-function createDashboardPlacement({ getSpatial, updateCarPlacement }) {
+function createDashboardPlacement({ getSpatial, updateCarPlacement, nameCar }) {
   let active = null;
   async function cancel(gesture = active) {
     if (!gesture || gesture !== active) return;
@@ -15,7 +15,7 @@ function createDashboardPlacement({ getSpatial, updateCarPlacement }) {
       const status = spatial.status(profile.game);
       const source = status.items.find(s => s.id === item.id);
       return status.profileId === profile.id && source?.source?.displaying
-        ? { carId: status.car?.id || null } : null;
+        ? { carId: status.car?.id || null, car: status.car || null } : null;
     };
     const initial = context();
     if (!initial) { await cancel(); throw new Error("The dashboard is no longer visible."); }
@@ -41,8 +41,9 @@ function createDashboardPlacement({ getSpatial, updateCarPlacement }) {
         if (!Number.isFinite(pose?.[key])) throw new Error("The headset has no fresh dashboard position.");
         patch[key] = pose[key];
       }
+      const carNames = gesture.carId ? nameCar(profile.spatialOverlays.carNames, context().car) : profile.spatialOverlays.carNames;
       const placed = gesture.carId ? updateCarPlacement(item, gesture.carId, patch) : { ...item, ...patch };
-      return { item: placed, valid, finish: () => cancel(gesture) };
+      return { item: placed, carNames, valid, finish: () => cancel(gesture) };
     } catch (error) { await cancel(gesture); throw error; }
   }
   return { toggle: (profile,item,revision) => place(profile,item,revision,false),

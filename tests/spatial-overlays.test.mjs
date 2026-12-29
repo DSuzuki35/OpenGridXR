@@ -188,3 +188,21 @@ test("mapped vehicles keep names and poses across wheel models, copies and remov
   for (const carNames of [null, [], { "bad id": "x" }, { "iracing-1": "" }, { "iracing-1": 4 }, { "iracing-1": "a\nb" }, { "iracing-1": "x".repeat(81) }])
     assert.throws(() => validateSpatialOverlays({ ...settings, carNames }));
 });
+
+test("LMU cars save, overwrite, load and remove like iRacing cars, and older placements get a readable name", () => {
+  const profile = createProfile(), wheel = { ...createSpatialOverlay(), url: "http://localhost:8888/wheel" };
+  const lmu = name => ({ id: "lmu-" + Buffer.from(name.toLowerCase()).toString("hex"), name });
+  const ferrari = lmu("Ferrari 499P"), porsche = lmu("Porsche 963");
+  let settings = { ...profile.spatialOverlays, items: [wheel] };
+  for (const [car, x] of [[ferrari, .1], [porsche, .2], [ferrari, .3]])
+    settings = { ...settings, ...spatial.saveCarPlacement(settings, wheel.id, car, { x }) };
+  assert.deepEqual(settings.items[0].carPlacements.map(pose => [pose.carId, pose.x]), [[ferrari.id, .3], [porsche.id, .2]]);
+  assert.equal(settings.items[0].x, wheel.x, "the default stays as it was");
+  validateSpatialOverlays(settings);
+  assert.equal(spatial.carLabel(ferrari.id, settings.carNames), "Ferrari 499P");
+  assert.equal(spatial.carLabel(ferrari.id), "ferrari 499p", "saved before names were kept");
+  assert.equal(spatial.carLabel("iracing-42", {}), "iRacing car 42");
+  assert.equal(spatial.carLabel("lmu-0", {}), "lmu-0");
+  settings = { ...settings, ...spatial.removeCarPlacement(settings, wheel.id, ferrari.id) };
+  assert.deepEqual([settings.items[0].carPlacements.length, settings.carNames], [1, { [porsche.id]: "Porsche 963" }]);
+});

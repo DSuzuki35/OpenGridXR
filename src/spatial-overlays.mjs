@@ -67,8 +67,18 @@ const carIdPattern = /^(?:iracing-[1-9]\d*|lmu-[0-9a-f]+)$/;
 // Names are for display only. They stay beside the poses, so older versions still accept the profile.
 export function saveCarPlacement(settings, itemId, car, patch = {}) {
   const items = settings.items.map(item => item.id === itemId ? updateCarPlacement(item, car.id, patch) : item);
-  const name = String(car.name || "").replace(/[\x00-\x1f]/g, "").trim().slice(0, 80);
-  return { items, carNames: { ...settings.carNames, ...(name && { [car.id]: name }) } };
+  return { items, carNames: nameCar(settings.carNames, car) };
+}
+export function nameCar(carNames, car) {
+  const name = String(car?.name || "").replace(/[\x00-\x1f]/g, "").trim().slice(0, 80).trim();
+  return { ...carNames, ...(name && carIdPattern.test(car.id) && { [car.id]: name }) };
+}
+// Placements saved before names were kept have only an ID. LMU IDs hold the model name in lower case, as hex.
+export function carLabel(carId, carNames) {
+  if (carNames?.[carId]) return carNames[carId];
+  const lmu = /^lmu-((?:[2-7][0-9a-f])+)$/.exec(carId);
+  if (lmu) return lmu[1].replace(/../g, hex => String.fromCharCode(parseInt(hex, 16)));
+  return carId.replace(/^iracing-(\d+)$/, "iRacing car $1");
 }
 export function removeCarPlacement(settings, itemId, carId) {
   const items = settings.items.map(item => item.id === itemId

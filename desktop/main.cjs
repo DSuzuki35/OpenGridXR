@@ -208,9 +208,9 @@ else {
         getSpatial: () => services.peek('spatial'),
         testMode,
       });
-      const {updateCarPlacement} = await import(pathToFileURL(path.join(__dirname, "../src/spatial-overlays.mjs")).href);
+      const {updateCarPlacement, nameCar} = await import(pathToFileURL(path.join(__dirname, "../src/spatial-overlays.mjs")).href);
       const dashboardPlacement = require('./dashboard-placement.cjs').createDashboardPlacement({
-        getSpatial: () => services.peek('spatial'), updateCarPlacement,
+        getSpatial: () => services.peek('spatial'), updateCarPlacement, nameCar,
       });
       function applyProfileAction(profileId, actionId, {requireBindings=true,guard=()=>true}={}) {
         const actionEditorGeneration=editorGeneration;
@@ -280,6 +280,7 @@ else {
                   : await dashboardPlacement.toggle(profile,item,before.revision);
                 if (!gesture) return;
                 profile.spatialOverlays.items[profile.spatialOverlays.items.indexOf(item)] = gesture.item;
+                if (gesture.carNames) profile.spatialOverlays.carNames = gesture.carNames;
               } else next.profiles[index] = inputModel.toggleProfileAction(next.profiles[index], actionId);
               try {
                 model.validateDocument(next);
