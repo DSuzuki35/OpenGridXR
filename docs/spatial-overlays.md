@@ -83,6 +83,8 @@ While aiming in VR or with the dashboard focused on the desktop placement map, u
 
 To customize one car in the desktop editor, enable **Remember placement for this car** before adjusting the position and saving. OpenGrid identifies the player’s car through the Telemetry module. When that car returns, the dashboard restores its own saved position, rotation, width and steering settings. An unknown car or one without saved settings uses the dashboard’s default placement. Switching off **Remember placement for this car** and saving removes that car’s override.
 
+**Mapped vehicles** lists the cars with a saved position in this overlay. **Save this position to** the current car adds it to the list. **Copy to current car** starts a new car from another car’s position. Changing the wheel model in the same overlay keeps every saved car position and width.
+
 For a wheel-mounted display, center the steering wheel, position the dashboard, then enable **Follow steering wheel**. Offset the pivot from the dashboard center to the wheel hub. Positive X moves the pivot right, positive Y moves it up, and positive Z moves it toward the driver. Adjust **Steering axis tilt** to match the shaft. Turning the wheel rotates the dashboard around that pivot. Save the profile when it lines up.
 
 Under **Recenter overlays**, assign a keyboard shortcut, a wheel or joystick button, or both. Save the profile, face forward in the cockpit and press the binding. All play-space overlays align with your current headset position and heading while retaining their offsets. Head-locked overlays continue to follow your head.

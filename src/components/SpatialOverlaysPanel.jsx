@@ -27,7 +27,7 @@ import {
   occupiedShortcuts,
   spatialShortcutEntries,
   effectiveOverlayRates,
-  overlayPlacement, updateCarPlacement, steeringDefaults,
+  overlayPlacement, updateCarPlacement, saveCarPlacement, removeCarPlacement, steeringDefaults,
 } from "../spatial-overlays.mjs";
 import { Button, Note, Panel, Range, Segmented, Toggle } from "./Controls.jsx";
 import { BindingButton, describeInput, useInputBindings } from "./BindingContext.jsx";
@@ -407,7 +407,27 @@ export default function SpatialOverlaysPanel({
           <Toggle label="Remember placement for this car" checked={hasCarPlacement}
             disabled={!car || !!busy || (!hasCarPlacement && selected.carPlacements?.length >= 256)}
             description={car ? `${car.name} · ${hasCarPlacement ? "Editing this car’s placement." : "Using the default placement."}` : "Editing the default placement. Enter a driving session with Telemetry enabled to identify the car."}
-            onChange={remember => edit({ carPlacements: remember ? updateCarPlacement(selected, car.id, {}).carPlacements : selected.carPlacements.filter(entry => entry.carId !== car.id) })} />
+            onChange={remember => onChange(remember ? saveCarPlacement(settings, selected.id, car) : removeCarPlacement(settings, selected.id, car.id))} />
+          <div className="mapped-vehicles">
+            <h3>Mapped vehicles</h3>
+            <p>{selected.wheelModel ? "Each car keeps its own position when you change the wheel model in this overlay." : "Cars with their own saved position for this overlay."}</p>
+            <div className="placement-actions">
+              <Button icon={Plus} disabled={!car || !!busy || (!hasCarPlacement && selected.carPlacements?.length >= 256)}
+                onClick={() => onChange(saveCarPlacement(settings, selected.id, car))}>{car ? `Save this position to ${car.name}` : "Save this position to the car"}</Button>
+            </div>
+            {selected.carPlacements?.length > 0 && <ul aria-label="Mapped vehicles">
+              {selected.carPlacements.map(({ carId, ...saved }) => {
+                const current = car?.id === carId, name = current ? car.name : settings.carNames?.[carId] || carId;
+                return <li key={carId}>
+                  <span><strong>{name}</strong>{current && <small>Current car</small>}</span>
+                  {car && !current && <Button disabled={!!busy} aria-label={`Copy position from ${name}`}
+                    onClick={() => onChange(saveCarPlacement(settings, selected.id, car, saved))}>Copy to current car</Button>}
+                  <button type="button" className="icon-button" aria-label={`Remove saved position for ${name}`} disabled={!!busy}
+                    onClick={() => onChange(removeCarPlacement(settings, selected.id, carId))}><Trash2 size={14} /></button>
+                </li>;
+              })}
+            </ul>}
+          </div>
           <ControllerBindingRow actionId={`spatialOverlays.${selected.id}.place`} label="Grab / fix dashboard">
             <p>Press once to grab the dashboard where it is. Move or turn your head to adjust it, then press again to fix it in place. Grab it again to continue from that position.</p>
           </ControllerBindingRow>
