@@ -126,3 +126,20 @@ test("a dashboard can identify the car at 1 Hz and share the active telemetry re
     assert.equal(f.children.at(-1).killed, true);
   } finally { f.controller.close(); }
 });
+
+test("driving is known for a car the sim does not name, such as LMU before 1.42", async () => {
+  const f = fixture();
+  try {
+    await f.controller.currentCar("lmu");
+    const send = (sequence, data) => {
+      const record = packet(); record.game = "lmu"; record.source = "lmu-native"; record.sequence = sequence; Object.assign(record.data, data);
+      f.children[0].stdout.write(JSON.stringify(record) + "\n");
+    };
+    send(2, { inCar: true });
+    assert.deepEqual(await f.controller.currentCar("lmu"), { inCar: true });
+    send(3, { inCar: false });
+    assert.equal(await f.controller.currentCar("lmu"), null);
+    send(4, { inCar: true, carId: "lmu-74657374206774", carName: "Test GT" });
+    assert.deepEqual(await f.controller.currentCar("lmu"), { id: "lmu-74657374206774", name: "Test GT" });
+  } finally { f.controller.close(); }
+});

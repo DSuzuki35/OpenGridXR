@@ -161,8 +161,9 @@ function createTelemetry({ executable, spawnProcess = spawn, now = Date.now, che
       s.carUntil = now() + 2500;
       await maintainReader(s, s.viewUntil > now() ? s.rate : 1);
       const r = s.record;
-      if (!s.child || !r || r.status !== "live" || r.stale || !r.connected || now() - s.received > 1500 ||
-          typeof r.data.carId !== "string" || !r.data.carId.startsWith(game + "-")) return null;
+      if (!s.child || !r || r.status !== "live" || r.stale || !r.connected || now() - s.received > 1500) return null;
+      // LMU before 1.42 publishes no car model, but still says whether the player is driving.
+      if (typeof r.data.carId !== "string" || !r.data.carId.startsWith(game + "-")) return r.data.inCar === true ? { inCar: true } : null;
       return { id: r.data.carId, name: r.data.carName || r.data.carId, ...(r.data.inCar === false && { inCar: false }) };
     },
     async status(game, settings = { enabled: false, updateHz: 20 }) {

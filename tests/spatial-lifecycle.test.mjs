@@ -221,5 +221,8 @@ test("an overlay hidden outside the car releases its source and slot until the p
     await expect("/driving", "driving shows it");
     car = { ...car, inCar: false };
     await expect("/always", "leaving a loaded car hides it again");
+    car = { inCar: true };
+    await expect("/driving", "driving a car the sim does not name still shows it");
+    assert.equal(controller.status("iracing").car, null, "an unnamed car has no identity");
   } finally { controller.close(); }
 });
